@@ -1010,21 +1010,15 @@
             return manuales;
         }, [ventasNotas, liquidacionFacturasConsumidorFinal]);
 
-        // ── PANTALLA ADJUNTA EN TIEMPO REAL: SUMA DE NOTAS DE VENTA, PRODUCTO VENDIDO Y VALOR COBRADO ──
+        // ── PANTALLA ADJUNTA EN TIEMPO REAL: ÚNICAMENTE LA INFORMACIÓN SUMADA DEL DÍA ──
+        // Muestra en tiempo real cuánto se va vendiendo de cada ítem en el día y la suma total al final del día
         const resumenTiempoRealAdjunto = useMemo(() => {
-            const semActual = obtenerSemanaDeFecha(today);
-            const mesActual = today.substring(0, 7);
+            const fechaDiaActivo = formNota.fecha || today;
 
-            const fuenteBase = incluirCFEnAdjunta
-                ? ventasNotasEfectivas
-                : (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto);
-
-            const notasFiltradas = fuenteBase.filter(v => {
-                const f = v.fecha || today;
-                if (filtroPantallaAdjunta === 'hoy') return f === (formNota.fecha || today);
-                if (filtroPantallaAdjunta === 'semana') return f >= semActual.inicio && f <= semActual.fin;
-                if (filtroPantallaAdjunta === 'mes') return f.startsWith(mesActual);
-                return true;
+            // Solo las notas de venta reales grabadas en el día seleccionado
+            const notasFiltradas = (ventasNotas || []).filter(v => {
+                if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
+                return (v.fecha || today) === fechaDiaActivo;
             });
 
             const porProducto = PRODUCTOS_POLACA.map(p => {
@@ -1061,6 +1055,7 @@
             const totalUtilidadVenta = parseFloat((totalValorCobrado - totalCostoVendido).toFixed(2));
 
             return {
+                fechaDiaActivo,
                 notas: notasFiltradas,
                 porProducto,
                 totalNotas: notasFiltradas.length,
@@ -1069,7 +1064,135 @@
                 totalCostoVendido,
                 totalUtilidadVenta
             };
-        }, [ventasNotas, ventasNotasEfectivas, incluirCFEnAdjunta, filtroPantallaAdjunta, formNota.fecha, today]);
+        }, [ventasNotas, formNota.fecha, today]);
+
+        // ═══════════════════════════════════════════════════════════════════════════
+        // CARGA DEL DÍA: FECHA, CIUDAD Y CUÁNTAS UNIDADES CARGO DE CADA ÍTEM AL INICIAR RUTA
+        // ═══════════════════════════════════════════════════════════════════════════
+        const [formCargaDia, setFormCargaDia] = useState({
+            fecha: today,
+            ciudad: '',
+            p1: '',
+            p2: '',
+            p3: ''
+        });
+        const [editandoCargaId, setEditandoCargaId] = useState(null);
+
+        const guardarCargaDelDia = async () => {
+            if (isSaving) return;
+            const q1 = Math.max(0, parseInt(formCargaDia.p1) || 0);
+            const q2 = Math.max(0, parseInt(formCargaDia.p2) || 0);
+            const q3 = Math.max(0, parseInt(formCargaDia.p3) || 0);
+            const totalUnids = q1 + q2 + q3;
+            if (totalUnids <= 0) {
+                setError("Ingresa la cantidad cargada en al menos 1 producto al iniciar la ruta.");
+                return;
+            }
+            const fechaCarga = formCargaDia.fecha || today;
+            const ciudadCarga = (formCargaDia.ciudad || '').trim() || 'Ruta del Día';
+            const itemsCarga = [
+                { id: 'p1', nombreCorto: 'Vaso 165g', q: q1, costo: 0.31, pvd: 0.42 },
+                { id: 'p2', nombreCorto: 'Vaso 340g', q: q2, costo: 0.70, pvd: 0.84 },
+                { id: 'p3', nombreCorto: 'Botella 1/2 Litro', q: q3, costo: 0.89, pvd: 1.04 }
+            ];
+            const valorVentaEsperado = parseFloat(((q1 * 0.42) + (q2 * 0.84) + (q3 * 1.04)).toFixed(2));
+            const costoTotalCarga = parseFloat(((q1 * 0.31) + (q2 * 0.70) + (q3 * 0.89)).toFixed(2));
+
+            const payload = {
+                fecha: fechaCarga,
+                ciudad: ciudadCarga,
+                rutaNombre: ciudadCarga,
+                p1: q1,
+                p2: q2,
+                p3: q3,
+                items: itemsCarga,
+                totalUnidades: totalUnids,
+                valorVentaEsperado,
+                costoTotalCarga,
+                updatedAt: new Date().toISOString()
+            };
+
+            setIsSaving(true);
+            try {
+                if (editandoCargaId) {
+                    if (window.appDb && window.appId && window.FB) {
+                        const ref = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos', editandoCargaId);
+                        await FB.updateDoc(ref, payload);
+                    } else {
+                        setCargas(prev => prev.map(c => c.id === editandoCargaId ? { ...c, ...payload } : c));
+                    }
+                    setEditandoCargaId(null);
+                    mostrarAviso(`✓ Carga del día actualizada (${ciudadCarga} • ${totalUnids} u.)`);
+                } else {
+                    const nuevoId = 'carga_' + Date.now();
+                    if (window.appDb && window.appId && window.FB) {
+                        const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos');
+                        await FB.addDoc(colRef, { ...payload, createdAt: new Date().toISOString() });
+                    } else {
+                        setCargas(prev => [{ id: nuevoId, ...payload }, ...prev]);
+                    }
+                    mostrarAviso(`✓ Carga del día registrada: ${ciudadCarga} (${totalUnids} u.)`);
+                }
+                setFormCargaDia({ fecha: fechaCarga, ciudad: '', p1: '', p2: '', p3: '' });
+            } catch(e) {
+                setError("Error al guardar la carga del día: " + (e.message || e));
+            } finally {
+                setIsSaving(false);
+            }
+        };
+
+        const eliminarCargaDelDia = async (id) => {
+            if (!confirm("¿Eliminar este registro de carga del día?")) return;
+            try {
+                if (window.appDb && window.appId && window.FB) {
+                    await FB.deleteDoc(FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos', id));
+                } else {
+                    setCargas(prev => prev.filter(c => c.id !== id));
+                }
+                mostrarAviso("✓ Carga eliminada");
+            } catch(e) {}
+        };
+
+        // Resumen de Carga del Día vs Vendido en el Día
+        const resumenCargaVsVentaDia = useMemo(() => {
+            const fDia = formCargaDia.fecha || today;
+            const cargasDelDia = (cargas || []).filter(c => (c.fecha || '') === fDia);
+            const cargado = { p1: 0, p2: 0, p3: 0 };
+            cargasDelDia.forEach(c => {
+                if (c.p1 !== undefined || c.p2 !== undefined || c.p3 !== undefined) {
+                    cargado.p1 += (parseInt(c.p1) || 0);
+                    cargado.p2 += (parseInt(c.p2) || 0);
+                    cargado.p3 += (parseInt(c.p3) || 0);
+                } else {
+                    (c.items || []).forEach(it => {
+                        const pid = normalizarIdProducto(it);
+                        if (pid) cargado[pid] += (parseInt(it.q) || 0);
+                    });
+                }
+            });
+
+            const vendido = { p1: 0, p2: 0, p3: 0 };
+            (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === fDia).forEach(v => {
+                (v.items || []).forEach(it => {
+                    const pid = normalizarIdProducto(it);
+                    if (pid) vendido[pid] += (parseInt(it.q) || 0);
+                });
+            });
+
+            return {
+                fecha: fDia,
+                cargasDelDia,
+                cargado,
+                vendido,
+                restante: {
+                    p1: Math.max(0, cargado.p1 - vendido.p1),
+                    p2: Math.max(0, cargado.p2 - vendido.p2),
+                    p3: Math.max(0, cargado.p3 - vendido.p3)
+                },
+                totalCargado: cargado.p1 + cargado.p2 + cargado.p3,
+                totalVendido: vendido.p1 + vendido.p2 + vendido.p3
+            };
+        }, [cargas, ventasNotas, formCargaDia.fecha, today]);
 
         // ═══════════════════════════════════════════════════════════════════════════
         // 2. HISTORIAL SEMANAL DE CLIENTES (REGISTRO AUTOMÁTICO DESDE NOTAS DE VENTA)
@@ -1813,9 +1936,10 @@
         const calculosCajaYUtilidad = useMemo(() => {
             const semInfo = obtenerSemanaDeFecha(fechaCajaDia || today);
 
-            // Función auxiliar para calcular métricas exactas en cualquier rango [desde, hasta]
+            // Función auxiliar para calcular métricas exactas en cualquier rango [desde, hasta] de las notas de venta reales
             const calcularEnRango = (desde, hasta, esMensual = false) => {
-                const notasRango = (ventasNotasEfectivas || []).filter(v => {
+                const notasRango = (ventasNotas || []).filter(v => {
+                    if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
                     const f = v.fecha || today;
                     return f >= desde && f <= hasta;
                 });
@@ -1938,15 +2062,15 @@
                 doc.setFillColor(7, 94, 84);
                 doc.rect(0, 0, 148, 8, 'F');
                 doc.setFont('helvetica', 'bold');
-                doc.setFontSize(14);
+                doc.setFontSize(13);
                 doc.setTextColor(7, 94, 84);
-                doc.text("ANDRÉS CÁRDENAS - AVENA POLACA", 10, 16);
+                doc.text("NOTA DE VENTA - AVENA POLACA", 10, 16);
                 doc.setFontSize(9);
                 doc.setTextColor(51, 65, 85);
-                doc.text(`Nota: ${venta.numeroNota || 'NV'}   |   Fecha: ${venta.fecha}`, 10, 23);
-                doc.text(`Cliente: ${venta.cliente}   |   Ciudad: ${venta.ciudad || ''}`, 10, 29);
+                doc.text(`Nota: ${venta.numeroNota || 'NV'}   |   Fecha: ${venta.fecha || today}`, 10, 23);
+                doc.text(`Cliente: ${venta.cliente || 'Consumidor Final'}`, 10, 29);
 
-                const rows = (venta.items || []).filter(i => i.q > 0).map(it => [
+                const rows = (venta.items || []).filter(i => (parseInt(i.q) || 0) > 0).map(it => [
                     it.nombreCorto || it.nombre,
                     `${it.q} u.`,
                     `$${Number(it.pvd).toFixed(2)}`,
@@ -1965,9 +2089,29 @@
                 doc.setFontSize(12);
                 doc.setFont('helvetica', 'bold');
                 doc.setTextColor(7, 94, 84);
-                doc.text(`TOTAL COBRADO: $${Number(venta.totalMonto).toFixed(2)} (${venta.totalUnidades} u.)`, 10, y);
-                doc.save(`Nota_${venta.cliente}_${venta.fecha}.pdf`);
+                doc.text(`TOTAL A PAGAR: $${Number(venta.totalMonto).toFixed(2)} (${venta.totalUnidades} u.)`, 10, y);
+                doc.save(`Nota_${(venta.cliente || 'Cliente').replace(/\s+/g, '_')}_${venta.fecha || today}.pdf`);
             } catch(e) {}
+        };
+
+        const descargarPdfNotaActiva = () => {
+            const itemsValidos = (formNota.items || []).filter(it => (parseInt(it.q) || 0) > 0);
+            if (itemsValidos.length === 0) {
+                setError("Ingresa la cantidad en al menos 1 producto para descargar el PDF de la Nota de Venta.");
+                return;
+            }
+            const ventaTemp = {
+                numeroNota: `NV-${String((ventasNotas.length || 0) + 1).padStart(4, '0')}`,
+                fecha: formNota.fecha || today,
+                cliente: (formNota.cliente || '').trim() || 'Consumidor Final',
+                totalUnidades: totalesNotaActiva.totalUnidades,
+                totalMonto: totalesNotaActiva.totalMonto,
+                items: itemsValidos.map(it => ({
+                    ...it,
+                    subtotal: parseFloat(((parseInt(it.q) || 0) * (parseFloat(it.pvd) || 0)).toFixed(2))
+                }))
+            };
+            descargarPdfNotaVenta(ventaTemp);
         };
 
         const exportarCajaExcel = () => {
@@ -2549,14 +2693,15 @@
             }
         };
 
-        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL ──
+        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (ORDEN SÚPER ÁGIL SOLICITADO) ──
         const tabs = [
-            { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil', badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: 'Registro rápido + Total en vivo' },
-            { id: 'clientes',     icon: 'users',       label: '2. Clientes Semanal',   badge: `${historialClientesData.listaClientes.length}`, desc: 'Historial por semana' },
-            { id: 'devoluciones', icon: 'rotate-ccw',  label: '3. Devoluciones Día',   desc: '1 solo ingreso fin del día' },
-            { id: 'gastos',       icon: 'receipt',     label: '4. Gastos Ágiles',      desc: 'Fecha, descripción y monto' },
-            { id: 'compras',      icon: 'file-text',   label: '5. Facturas y Pagos',   badge: `${docsCompra.length}`, desc: 'Rango de fechas + Suma total' },
-            { id: 'caja',         icon: 'trending-up', label: '6. Caja y Utilidad Real', badge: `+$${liquidacionFacturasConsumidorFinal.utilidadBrutaGanadaHastaHoy.toFixed(0)}`, desc: 'Diaria, Semanal, Mensual y Hasta Hoy' }
+            { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil',      badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: 'Venta + Suma del día en vivo' },
+            { id: 'cargaDia',     icon: 'truck',       label: '2. Carga del Día',           badge: `${resumenCargaVsVentaDia.totalCargado} u.`, desc: 'Fecha, ciudad y 3 ítems' },
+            { id: 'gastos',       icon: 'receipt',     label: '3. Registrar Gastos',        desc: 'Fecha, descripción y monto' },
+            { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad del Día', badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: 'Cuánto vendí, Venta Total y Utilidad' },
+            { id: 'compras',      icon: 'file-text',   label: '5. Facturas y Pagos',        badge: `${docsCompra.length}`, desc: 'Rango de fechas + Suma total' },
+            { id: 'devoluciones', icon: 'rotate-ccw',  label: '6. Devoluciones Día',        desc: '1 solo ingreso fin del día' },
+            { id: 'clientes',     icon: 'users',       label: '7. Clientes Semanal',        badge: `${historialClientesData.listaClientes.length}`, desc: 'Historial por semana' }
         ];
 
         const tpTabs = [
@@ -2578,61 +2723,53 @@
 
                 {/* ═══ BARRA VERTICAL LATERAL (SIDEBAR) PARA SELECCIONAR PESTAÑAS Y CAMBIAR ENTRE RUTA Y LOCAL TRES PUENTES ═══ */}
                 <aside
-                    className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 ${
+                    className={`fixed md:sticky top-0 left-0 z-50 h-screen w-64 ${
                         vistaPuntoVenta === 'tresPuentes' ? 'bg-slate-900' : 'bg-[#075E54]'
                     } text-white shadow-2xl flex flex-col justify-between shrink-0 transition-transform duration-200 ${
                         sidebarAbierto ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
                     }`}
                 >
-                    <div className="p-4 space-y-4 overflow-y-auto custom-scrollbar flex-1">
-                        {/* Cabecera de Marca en la Barra Vertical Lateral */}
-                        <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
-                            <div className="flex items-center gap-2.5">
-                                <div className="w-11 h-11 rounded-2xl bg-white p-0.5 shadow flex items-center justify-center overflow-hidden shrink-0">
+                    <div className="p-3 space-y-3 overflow-y-auto custom-scrollbar flex-1">
+                        {/* Cabecera mínima y compacta */}
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                            <div className="flex items-center gap-2">
+                                <div className="w-8 h-8 rounded-lg bg-white p-0.5 shadow flex items-center justify-center overflow-hidden shrink-0">
                                     <img src="image.jpg" alt="Avena Polaca" className="w-full h-full object-contain" onError={(e) => { e.target.style.display='none'; }} />
                                 </div>
-                                <div>
-                                    <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase inline-block mb-0.5 ${
-                                        vistaPuntoVenta === 'tresPuentes' ? 'bg-amber-400 text-slate-950' : 'bg-[#25D366] text-[#075E54]'
-                                    }`}>
-                                        {vistaPuntoVenta === 'tresPuentes' ? '🏪 Control Administrador' : '🚚 Ruta Única Oficial'}
+                                <div className="leading-tight">
+                                    <span className="font-black text-xs uppercase block">
+                                        {vistaPuntoVenta === 'tresPuentes' ? 'Local Tres Puentes' : 'Avena Polaca'}
                                     </span>
-                                    <h1 className="font-black text-base tracking-tight uppercase leading-none">
-                                        {vistaPuntoVenta === 'tresPuentes' ? 'Local Tres Puentes' : 'Andrés Cárdenas'}
-                                    </h1>
-                                    <p className="text-[11px] text-emerald-200 font-bold mt-0.5">
-                                        Avena Polaca
-                                    </p>
+                                    <span className="text-[10px] text-emerald-200 font-bold block">
+                                        {vistaPuntoVenta === 'tresPuentes' ? 'Admin' : 'Andrés Cárdenas'}
+                                    </span>
                                 </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setSidebarAbierto(false)}
-                                className="md:hidden w-8 h-8 rounded-xl bg-white/15 text-white font-black flex items-center justify-center"
+                                className="md:hidden w-7 h-7 rounded-lg bg-white/15 text-white font-black flex items-center justify-center text-xs"
                             >
                                 ✕
                             </button>
                         </div>
 
-                        {/* Selector de Punto de Venta Aparte: Ruta Andrés Cárdenas vs Control Local Tres Puentes */}
-                        <div className="p-2.5 rounded-2xl bg-black/25 border border-white/15 space-y-2">
-                            <span className="text-[9px] font-black uppercase tracking-wider text-amber-300 block px-1">
-                                Seleccionar Punto de Control (Independientes):
-                            </span>
-                            <div className="grid grid-cols-2 gap-1.5">
+                        {/* Selector de Punto de Venta Aparte: Ruta vs Control Local Tres Puentes */}
+                        <div className="p-2 rounded-xl bg-black/25 border border-white/15 space-y-1.5">
+                            <div className="grid grid-cols-2 gap-1">
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setVistaPuntoVenta('rutaAndres');
                                         setSidebarAbierto(false);
                                     }}
-                                    className={`py-2 px-2 rounded-xl text-[11px] font-black uppercase transition-all ${
+                                    className={`py-1.5 px-2 rounded-lg text-[10px] font-black uppercase transition-all ${
                                         vistaPuntoVenta === 'rutaAndres'
                                             ? 'bg-[#25D366] text-[#075E54] shadow'
                                             : 'bg-white/10 text-white hover:bg-white/20'
                                     }`}
                                 >
-                                    🚚 Ruta Andrés
+                                    🚚 Ruta
                                 </button>
                                 <button
                                     type="button"
@@ -2640,30 +2777,28 @@
                                         setVistaPuntoVenta('tresPuentes');
                                         setSidebarAbierto(false);
                                     }}
-                                    className={`py-2 px-2 rounded-xl text-[11px] font-black uppercase transition-all ${
+                                    className={`py-1.5 px-2 rounded-lg text-[10px] font-black uppercase transition-all ${
                                         vistaPuntoVenta === 'tresPuentes'
                                             ? 'bg-amber-400 text-slate-950 shadow'
                                             : 'bg-white/10 text-white hover:bg-white/20'
                                     }`}
                                 >
-                                    🏪 Tres Puentes
+                                    🏪 3 Puentes
                                 </button>
                             </div>
-                            <div className="flex items-center gap-1 pt-0.5">
+                            <div className="flex items-center gap-1">
                                 <button
                                     type="button"
                                     onClick={copiarLinkAdminTresPuentes}
-                                    className="flex-1 py-1.5 px-2 rounded-lg bg-indigo-500/30 hover:bg-indigo-500/50 border border-indigo-300/40 text-[10px] font-black text-indigo-100 uppercase text-center"
-                                    title="Copiar Link Independiente de Administrador para Local Tres Puentes"
+                                    className="flex-1 py-1 px-2 rounded-lg bg-indigo-500/30 hover:bg-indigo-500/50 border border-indigo-300/40 text-[9px] font-black text-indigo-100 uppercase text-center"
                                 >
-                                    🔗 Copiar Link Admin 3 Puentes
+                                    🔗 Link Admin 3 Puentes
                                 </button>
                                 <a
                                     href="tres-puentes.html"
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="py-1.5 px-2.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/40 border border-amber-300/40 text-[10px] font-black text-amber-200 uppercase"
-                                    title="Abrir Link Independiente de Administrador en otra pestaña"
+                                    className="py-1 px-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/40 border border-amber-300/40 text-[9px] font-black text-amber-200 uppercase"
                                 >
                                     ↗
                                 </a>
@@ -2671,425 +2806,204 @@
                         </div>
 
                         {vistaPuntoVenta === 'rutaAndres' ? (
-                            <>
-                                {/* Ruta del Día Actual */}
-                                <div className="p-3 rounded-2xl bg-white/10 border border-white/15">
-                                    <span className="text-[10px] font-black uppercase text-emerald-200 block">
-                                        🚚 Ruta de Hoy ({rutaHoy.diaSemana}):
-                                    </span>
-                                    <span className="text-xs font-black text-amber-300 block mt-0.5 leading-snug">
-                                        {rutaHoy.nombre}
-                                    </span>
-                                </div>
-
-                                {/* Lista Vertical de Pestañas de Ruta Andrés Cárdenas */}
-                                <div className="space-y-1.5">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-200 px-2 block">
-                                        Pestañas Ruta Andrés Cárdenas
-                                    </span>
-                                    <nav className="flex flex-col gap-1.5">
-                                        {tabs.map(t => {
-                                            const activo = activeTab === t.id;
-                                            return (
-                                                <button
-                                                    key={t.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setActiveTab(t.id);
-                                                        setSidebarAbierto(false);
-                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                    }}
-                                                    className={`w-full px-3.5 py-3 rounded-2xl text-left transition-all flex items-center justify-between gap-2 ${
-                                                        activo
-                                                            ? 'bg-[#25D366] text-[#075E54] shadow-lg font-black scale-[1.01]'
-                                                            : 'bg-white/10 text-white hover:bg-white/20 font-bold'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center gap-2.5 min-w-0">
-                                                        <Icon name={t.icon} size={18} className={activo ? 'text-[#075E54]' : 'text-emerald-200'} />
-                                                        <div className="truncate">
-                                                            <span className="text-xs sm:text-sm font-black uppercase block truncate">
-                                                                {t.label}
-                                                            </span>
-                                                            <span className={`text-[10px] block truncate ${activo ? 'text-[#075E54]/80 font-bold' : 'text-emerald-100/75'}`}>
-                                                                {t.desc}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                    {t.badge && (
-                                                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
-                                                            activo ? 'bg-[#075E54] text-white' : 'bg-white/20 text-white'
-                                                        }`}>
-                                                            {t.badge}
-                                                        </span>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </nav>
-                                </div>
-                            </>
+                            <nav className="flex flex-col gap-1">
+                                {tabs.map(t => {
+                                    const activo = activeTab === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setActiveTab(t.id);
+                                                setSidebarAbierto(false);
+                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                            }}
+                                            className={`w-full px-3 py-2.5 rounded-xl text-left transition-all flex items-center justify-between gap-2 ${
+                                                activo
+                                                    ? 'bg-[#25D366] text-[#075E54] shadow font-black'
+                                                    : 'bg-white/10 text-white hover:bg-white/20 font-bold'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <Icon name={t.icon} size={16} className={activo ? 'text-[#075E54]' : 'text-emerald-200'} />
+                                                <div className="truncate">
+                                                    <span className="text-xs font-black uppercase block truncate">
+                                                        {t.label}
+                                                    </span>
+                                                    <span className={`text-[9px] block truncate ${activo ? 'text-[#075E54]/80 font-bold' : 'text-emerald-100/75'}`}>
+                                                        {t.desc}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            {t.badge && (
+                                                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                                                    activo ? 'bg-[#075E54] text-white' : 'bg-white/20 text-white'
+                                                }`}>
+                                                    {t.badge}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </nav>
                         ) : (
-                            <>
-                                {/* Información del Punto de Venta Local Tres Puentes */}
-                                <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/30">
-                                    <span className="text-[10px] font-black uppercase text-amber-300 block">
-                                        🏪 Punto de Venta Independiente:
-                                    </span>
-                                    <span className="text-xs font-black text-white block mt-0.5 leading-snug">
-                                        Local Tres Puentes • 4 Vendedores + Producto Ocasional Andrés (Al Costo)
-                                    </span>
-                                </div>
-
-                                {/* Lista Vertical de Pestañas de Local Tres Puentes */}
-                                <div className="space-y-1.5">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 px-2 block">
-                                        Menú Admin Tres Puentes
-                                    </span>
-                                    <nav className="flex flex-col gap-1.5">
-                                        {tpTabs.map(t => {
-                                            const activo = tpSubTab === t.id;
-                                            return (
-                                                <button
-                                                    key={t.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setTpSubTab(t.id);
-                                                        setSidebarAbierto(false);
-                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                    }}
-                                                    className={`w-full px-3.5 py-3 rounded-2xl text-left transition-all flex items-center justify-between gap-2 ${
-                                                        activo
-                                                            ? 'bg-amber-400 text-slate-950 shadow-lg font-black scale-[1.01]'
-                                                            : 'bg-white/10 text-white hover:bg-white/20 font-bold'
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center gap-2.5 min-w-0">
-                                                        <Icon name={t.icon} size={18} className={activo ? 'text-slate-950' : 'text-amber-300'} />
-                                                        <div className="truncate">
-                                                            <span className="text-xs sm:text-sm font-black uppercase block truncate">
-                                                                {t.label}
-                                                            </span>
-                                                            <span className={`text-[10px] block truncate ${activo ? 'text-slate-900 font-bold' : 'text-slate-300'}`}>
-                                                                {t.desc}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                    {t.badge && (
-                                                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
-                                                            activo ? 'bg-slate-950 text-amber-300' : 'bg-white/20 text-white'
-                                                        }`}>
-                                                            {t.badge}
-                                                        </span>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </nav>
-                                </div>
-                            </>
+                            <nav className="flex flex-col gap-1">
+                                {tpTabs.map(t => {
+                                    const activo = tpSubTab === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setTpSubTab(t.id);
+                                                setSidebarAbierto(false);
+                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                            }}
+                                            className={`w-full px-3 py-2.5 rounded-xl text-left transition-all flex items-center justify-between gap-2 ${
+                                                activo
+                                                    ? 'bg-amber-400 text-slate-950 shadow font-black'
+                                                    : 'bg-white/10 text-white hover:bg-white/20 font-bold'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <Icon name={t.icon} size={16} className={activo ? 'text-slate-950' : 'text-amber-300'} />
+                                                <div className="truncate">
+                                                    <span className="text-xs font-black uppercase block truncate">
+                                                        {t.label}
+                                                    </span>
+                                                    <span className={`text-[9px] block truncate ${activo ? 'text-slate-900 font-bold' : 'text-slate-300'}`}>
+                                                        {t.desc}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            {t.badge && (
+                                                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                                                    activo ? 'bg-slate-950 text-amber-300' : 'bg-white/20 text-white'
+                                                }`}>
+                                                    {t.badge}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </nav>
                         )}
                     </div>
 
-                    {/* Pie de la Barra Lateral según el Punto de Venta Activo */}
-                    {vistaPuntoVenta === 'rutaAndres' ? (
-                        <div className="p-4 bg-slate-950/50 border-t border-white/15 space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black uppercase text-[#25D366]">
-                                    ✅ Cuadrado Hasta Hoy
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-[#25D366] text-[10px] font-black">
-                                    100% Vendido
-                                </span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div className="bg-white/10 p-2 rounded-xl">
-                                    <span className="text-[9px] uppercase text-emerald-200 font-black block">Venta Total</span>
-                                    <span className="text-sm font-black text-white">
-                                        ${liquidacionFacturasConsumidorFinal.ventaTotalHastaHoy.toFixed(2)}
-                                    </span>
-                                </div>
-                                <div className="bg-white/10 p-2 rounded-xl">
-                                    <span className="text-[9px] uppercase text-amber-200 font-black block">Utilidad Ganada</span>
-                                    <span className="text-sm font-black text-[#25D366]">
-                                        +${liquidacionFacturasConsumidorFinal.utilidadBrutaGanadaHastaHoy.toFixed(2)}
-                                    </span>
-                                </div>
-                            </div>
-                            <p className="text-[10px] text-emerald-200/90 font-bold leading-tight">
-                                📦 {liquidacionFacturasConsumidorFinal.totalUnidadesVendidasHastaHoy} u. vendidas de {liquidacionFacturasConsumidorFinal.totalFacturasHastaHoy} facturas.
-                            </p>
+                    {/* Pie compacto de la Barra Lateral */}
+                    <div className="p-3 bg-slate-950/50 border-t border-white/15">
+                        <div className="flex items-center justify-between text-xs font-black">
+                            <span className="text-emerald-200 text-[10px] uppercase">Venta del Día:</span>
+                            <span className="text-[#25D366] text-sm">${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)}</span>
                         </div>
-                    ) : (
-                        <div className="p-4 bg-black/50 border-t border-white/15 space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black uppercase text-amber-400">
-                                    🏪 Resumen Tres Puentes ({tpFechaDia})
-                                </span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div className="bg-white/10 p-2 rounded-xl">
-                                    <span className="text-[9px] uppercase text-emerald-300 font-black block">Venta 4 Vend.</span>
-                                    <span className="text-sm font-black text-white">
-                                        ${resumenGeneralTresPuentes.diaVenta.toFixed(2)}
-                                    </span>
-                                </div>
-                                <div className="bg-white/10 p-2 rounded-xl">
-                                    <span className="text-[9px] uppercase text-amber-300 font-black block">Utilidad Día</span>
-                                    <span className="text-sm font-black text-amber-300">
-                                        +${resumenGeneralTresPuentes.diaUtilidad.toFixed(2)}
-                                    </span>
-                                </div>
-                            </div>
-                            <p className="text-[10px] text-slate-300 font-bold leading-tight">
-                                🤝 Prod. Andrés al Costo ($0 utilidad): ${resumenGeneralTresPuentes.andresTotalCobradoAlCosto.toFixed(2)}
-                            </p>
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 mt-0.5">
+                            <span>Unidades del Día:</span>
+                            <span>{resumenTiempoRealAdjunto.totalUnidadesVendidas} u.</span>
                         </div>
-                    )}
+                    </div>
                 </aside>
 
-                {/* ═══ CONTENEDOR DERECHO (CABECERA SUPERIOR + CONTENIDO DE LA PESTAÑA ACTIVA) ═══ */}
-                <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-8">
-                    <header className={`sticky top-0 z-30 ${
-                        vistaPuntoVenta === 'tresPuentes' ? 'bg-slate-900 md:bg-white' : 'bg-[#075E54] md:bg-white'
-                    } text-white md:text-slate-900 shadow-md border-b border-slate-200`}>
-                        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                                {/* Botón para desplegar la barra vertical lateral en celular/tablet */}
+                {/* ═══ CONTENEDOR DERECHO (CABECERA MÍNIMA + CONTENIDO DE LA PESTAÑA ACTIVA) ═══ */}
+                <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-8">
+                    <header className="sticky top-0 z-30 bg-[#075E54] md:bg-white text-white md:text-slate-900 shadow-sm border-b border-slate-200">
+                        <div className="max-w-7xl mx-auto px-3 py-1.5 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setSidebarAbierto(true)}
-                                    className="md:hidden px-3 py-2 rounded-xl bg-[#25D366] text-[#075E54] font-black text-xs uppercase flex items-center gap-1.5 shadow"
+                                    className="md:hidden px-2.5 py-1.5 rounded-lg bg-[#25D366] text-[#075E54] font-black text-xs uppercase flex items-center gap-1 shadow"
                                 >
-                                    <Icon name="menu" size={18} />
+                                    <Icon name="menu" size={16} />
                                     <span>Menú</span>
                                 </button>
-                                <div>
-                                    <span className="text-[10px] font-black uppercase text-emerald-200 md:text-[#075E54] block">
-                                        {vistaPuntoVenta === 'tresPuentes'
-                                            ? `🏪 LOCAL TRES PUENTES (ADMINISTRADOR) • ${tpTabs.find(x => x.id === tpSubTab)?.label || ''}`
-                                            : tabs.find(x => x.id === activeTab)?.label}
-                                    </span>
-                                    <p className="text-xs font-black text-white md:text-slate-700">
-                                        {vistaPuntoVenta === 'tresPuentes' ? (
-                                            <span>Control Independiente de 4 Vendedores, Facturas y Producto de Andrés al Costo</span>
-                                        ) : (
-                                            <span>🚚 Hoy ({rutaHoy.diaSemana}): <span className="text-amber-300 md:text-emerald-700">{rutaHoy.nombre}</span></span>
-                                        )}
-                                    </p>
-                                </div>
+                                <span className="text-xs font-black uppercase tracking-tight">
+                                    {vistaPuntoVenta === 'tresPuentes'
+                                        ? `🏪 Local Tres Puentes • ${tpTabs.find(x => x.id === tpSubTab)?.label || ''}`
+                                        : tabs.find(x => x.id === activeTab)?.label}
+                                </span>
                             </div>
 
-                            {/* Indicadores Globales según el Punto de Venta Activo */}
-                            {vistaPuntoVenta === 'rutaAndres' ? (
-                                <div className="flex items-center gap-2">
-                                    <div className="bg-white/10 md:bg-emerald-50 border border-white/20 md:border-emerald-200 px-3 py-1 rounded-xl text-right">
-                                        <span className="text-[9px] uppercase font-black text-emerald-200 md:text-emerald-800 block">
-                                            Venta Total Hasta Hoy (100% Facturas)
-                                        </span>
-                                        <span className="text-sm sm:text-base font-black text-[#25D366] md:text-emerald-700 leading-none">
-                                            ${liquidacionFacturasConsumidorFinal.ventaTotalHastaHoy.toFixed(2)}
-                                        </span>
-                                    </div>
-                                    <div className="bg-white/10 md:bg-amber-50 border border-white/20 md:border-amber-200 px-3 py-1 rounded-xl text-right">
-                                        <span className="text-[9px] uppercase font-black text-amber-200 md:text-amber-800 block">
-                                            Utilidad Ganada Hasta Hoy
-                                        </span>
-                                        <span className="text-sm sm:text-base font-black text-amber-300 md:text-amber-700 leading-none">
-                                            +${liquidacionFacturasConsumidorFinal.utilidadBrutaGanadaHastaHoy.toFixed(2)}
-                                        </span>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={copiarLinkAdminTresPuentes}
-                                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase shadow"
-                                    >
-                                        🔗 Copiar Link Admin
-                                    </button>
-                                    <div className="bg-white/10 md:bg-emerald-50 border border-white/20 md:border-emerald-200 px-3 py-1 rounded-xl text-right">
-                                        <span className="text-[9px] uppercase font-black text-emerald-200 md:text-emerald-800 block">
-                                            Venta Día 3 Puentes ({tpFechaDia})
-                                        </span>
-                                        <span className="text-sm sm:text-base font-black text-[#25D366] md:text-emerald-700 leading-none">
-                                            ${resumenGeneralTresPuentes.diaVenta.toFixed(2)}
-                                        </span>
-                                    </div>
-                                    <div className="bg-white/10 md:bg-amber-50 border border-white/20 md:border-amber-200 px-3 py-1 rounded-xl text-right">
-                                        <span className="text-[9px] uppercase font-black text-amber-200 md:text-amber-800 block">
-                                            Utilidad Día 3 Puentes
-                                        </span>
-                                        <span className="text-sm sm:text-base font-black text-amber-300 md:text-amber-700 leading-none">
-                                            +${resumenGeneralTresPuentes.diaUtilidad.toFixed(2)}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
+                            <div className="flex items-center gap-2 text-xs font-black">
+                                <span className="px-2.5 py-1 rounded-lg bg-white/10 md:bg-emerald-50 text-[#25D366] md:text-emerald-800 border border-white/15 md:border-emerald-200">
+                                    Hoy: ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} ({resumenTiempoRealAdjunto.totalUnidadesVendidas} u.)
+                                </span>
+                            </div>
                         </div>
                     </header>
 
                     {/* Alertas flotantes */}
                     {error && (
-                        <div className="max-w-7xl mx-auto w-full px-4 pt-3">
-                            <div className="bg-red-600 text-white px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between font-black text-sm">
+                        <div className="max-w-7xl mx-auto w-full px-4 pt-2">
+                            <div className="bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-between font-black text-xs">
                                 <span>⚠️ {error}</span>
-                                <button onClick={() => setError(null)} className="bg-white/20 px-2.5 py-1 rounded-lg text-xs">Cerrar</button>
+                                <button onClick={() => setError(null)} className="bg-white/20 px-2 py-0.5 rounded text-xs">Cerrar</button>
                             </div>
                         </div>
                     )}
                     {successMsg && (
-                        <div className="max-w-7xl mx-auto w-full px-4 pt-3">
-                            <div className="bg-emerald-700 text-white px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between font-black text-sm">
+                        <div className="max-w-7xl mx-auto w-full px-4 pt-2">
+                            <div className="bg-emerald-700 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-between font-black text-xs">
                                 <span>{successMsg}</span>
-                                <button onClick={() => setSuccessMsg(null)} className="bg-white/20 px-2.5 py-1 rounded-lg text-xs">OK</button>
+                                <button onClick={() => setSuccessMsg(null)} className="bg-white/20 px-2 py-0.5 rounded text-xs">OK</button>
                             </div>
                         </div>
                     )}
 
                     {/* ═══ CONTENIDO PRINCIPAL ═══ */}
-                    <main className="max-w-7xl mx-auto w-full px-3 sm:px-5 pt-4 flex-1">
+                    <main className="max-w-7xl mx-auto w-full px-2.5 sm:px-4 pt-3 flex-1">
                     {vistaPuntoVenta === 'rutaAndres' && (
                         <>
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 1: NOTA DE VENTA SÚPER ÁGIL (IZQUIERDA) + PANTALLA ADJUNTA EN TIEMPO REAL (DERECHA)
+                        PESTAÑA 1: NOTA DE VENTA SÚPER ÁGIL (SIN CIUDADES NI BOTONES DE SUMA RÁPIDA, CON PRECIO MODIFICABLE Y DESCARGA PDF)
+                        + PANTALLA ADJUNTA ÚNICAMENTE CON LA INFORMACIÓN SUMADA DEL DÍA EN TIEMPO REAL
                     ═══════════════════════════════════════════════════════════════════════════ */}
                     {activeTab === 'notaVenta' && (
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start fade-in">
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start fade-in">
 
-                            {/* ── COLUMNA IZQUIERDA (7 COL): NOTA DE VENTA ÁGIL CON NÚMEROS GRANDES ── */}
-                            <div className="lg:col-span-7 bg-white rounded-3xl border-2 border-emerald-600/30 shadow-xl overflow-hidden">
-                                {/* Cabecera de la Nota de Venta */}
-                                <div className="bg-gradient-to-r from-[#075E54] to-[#128C7E] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                                    <div>
-                                        <span className="text-[11px] font-black uppercase tracking-widest text-[#25D366] block">
-                                            {editandoVentaId ? '✏️ EDITANDO NOTA DE VENTA' : '⚡ NOTA DE VENTA SÚPER ÁGIL'}
-                                        </span>
-                                        <h2 className="text-xl sm:text-2xl font-black tracking-tight">
-                                            Ruta Andrés Cárdenas • {rutaFechaNota.diaSemana}
-                                        </h2>
-                                        <p className="text-xs text-emerald-100 font-bold">
-                                            📍 Sectores de hoy: {rutaFechaNota.nombre}
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <input
-                                            type="date"
-                                            value={formNota.fecha}
-                                            onChange={(e) => {
-                                                const nf = e.target.value;
-                                                const nr = obtenerRutaPorFecha(nf);
-                                                setFormNota(prev => ({
-                                                    ...prev,
-                                                    fecha: nf,
-                                                    ciudad: nr.pueblos?.[0] || prev.ciudad
-                                                }));
-                                            }}
-                                            className="px-3 py-2 rounded-xl bg-white text-slate-900 font-black text-sm shadow outline-none"
-                                        />
-                                    </div>
+                            {/* ── COLUMNA IZQUIERDA (7 COL): NOTA DE VENTA COMPACTA Y ÁGIL ── */}
+                            <div className="lg:col-span-7 bg-white rounded-2xl border-2 border-emerald-600/30 shadow-lg overflow-hidden">
+                                {/* Cabecera mínima de 1 sola línea */}
+                                <div className="bg-[#075E54] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                                    <span className="text-sm font-black uppercase tracking-wide">
+                                        {editandoVentaId ? '✏️ Editando Nota de Venta' : '⚡ Nota de Venta Ágil'}
+                                    </span>
+                                    <input
+                                        type="date"
+                                        value={formNota.fecha}
+                                        onChange={(e) => setFormNota(prev => ({ ...prev, fecha: e.target.value }))}
+                                        className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-black text-xs outline-none"
+                                    />
                                 </div>
 
-                                <div className="p-4 sm:p-5 space-y-4">
-                                    {/* Selección rápida de Ciudad/Pueblo de la Ruta de Andrés Cárdenas */}
-                                    <div className="space-y-1.5">
-                                        <label className="text-xs font-black uppercase text-slate-500 block">
-                                            1. Ciudad / Sector de la Ruta (Toque rápido):
-                                        </label>
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {(rutaFechaNota.pueblos || []).map(pueblo => (
+                                <div className="p-3.5 sm:p-4 space-y-3">
+                                    {/* Nombre del Cliente (Sin opciones de ciudades para ahorrar espacio) */}
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="text-[11px] font-black uppercase text-slate-600">
+                                                Cliente (Vacío = Consumidor Final):
+                                            </label>
+                                            {formNota.items.some(it => (parseInt(it.q) || 0) > 0) && (
                                                 <button
-                                                    key={pueblo}
                                                     type="button"
-                                                    onClick={() => setFormNota(prev => ({ ...prev, ciudad: pueblo }))}
-                                                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black border-2 transition-all ${
-                                                        formNota.ciudad === pueblo
-                                                            ? 'bg-[#075E54] text-white border-[#075E54] shadow-md scale-[1.02]'
-                                                            : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
-                                                    }`}
+                                                    onClick={() => setFormNota(prev => ({ ...prev, items: prev.items.map(it => ({ ...it, q: 0 })) }))}
+                                                    className="text-[11px] font-black text-rose-600 hover:underline"
                                                 >
-                                                    📍 {pueblo}
+                                                    Limpiar cantidades
                                                 </button>
-                                            ))}
-                                            {TODOS_LOS_PUEBLOS.filter(p => !(rutaFechaNota.pueblos || []).includes(p)).map(pueblo => (
-                                                <button
-                                                    key={pueblo}
-                                                    type="button"
-                                                    onClick={() => setFormNota(prev => ({ ...prev, ciudad: pueblo }))}
-                                                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                                                        formNota.ciudad === pueblo
-                                                            ? 'bg-[#075E54] text-white border-[#075E54] shadow'
-                                                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                                                    }`}
-                                                >
-                                                    {pueblo}
-                                                </button>
-                                            ))}
+                                            )}
                                         </div>
+                                        <input
+                                            type="text"
+                                            placeholder="Nombre del cliente o Consumidor Final..."
+                                            value={formNota.cliente}
+                                            onChange={(e) => setFormNota(prev => ({ ...prev, cliente: e.target.value }))}
+                                            className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-[#075E54] focus:bg-white outline-none"
+                                        />
                                     </div>
 
-                                    {/* Nombre del Cliente y Ciudad con letra grande */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                                        <div className="sm:col-span-7">
-                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">
-                                                2. Nombre del Cliente (Vacío = Consumidor Final):
-                                            </label>
-                                            <input
-                                                type="text"
-                                                placeholder="Ej: Tienda María / Consumidor Final"
-                                                value={formNota.cliente}
-                                                onChange={(e) => setFormNota(prev => ({ ...prev, cliente: e.target.value }))}
-                                                className="w-full px-4 py-3 text-lg sm:text-xl font-black bg-slate-50 border-2 border-slate-300 rounded-2xl focus:border-[#075E54] focus:bg-white outline-none"
-                                            />
-                                        </div>
-                                        <div className="sm:col-span-5">
-                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">
-                                                Ciudad / Sector:
-                                            </label>
-                                            <input
-                                                type="text"
-                                                placeholder="Ciudad o Sector"
-                                                value={formNota.ciudad}
-                                                onChange={(e) => setFormNota(prev => ({ ...prev, ciudad: e.target.value }))}
-                                                className="w-full px-4 py-3 text-lg sm:text-xl font-black bg-slate-50 border-2 border-slate-300 rounded-2xl focus:border-[#075E54] focus:bg-white outline-none"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    {/* Clientes recientes para autocompletar en 1 toque */}
-                                    {clientesRapidosSugeridos.length > 0 && (
-                                        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
-                                            <span className="text-[11px] font-black text-slate-400 uppercase shrink-0">Clientes frecuentes:</span>
-                                            {clientesRapidosSugeridos.map((c, idx) => (
-                                                <button
-                                                    key={idx}
-                                                    type="button"
-                                                    onClick={() => setFormNota(prev => ({ ...prev, cliente: c.nombre, ciudad: c.ciudad || prev.ciudad }))}
-                                                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-extrabold border border-slate-200 shrink-0"
-                                                >
-                                                    👤 {c.nombre} <span className="text-slate-400">({c.ciudad})</span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {/* ── TARJETAS DE LOS 3 PRODUCTOS CON NÚMEROS GIGANTES Y SUMA ÁGIL ── */}
-                                    <div className="space-y-3 pt-1">
-                                        <div className="flex items-center justify-between">
-                                            <label className="text-xs font-black uppercase text-slate-600">
-                                                3. Ingresa o Suma las Cantidades Vendidas:
-                                            </label>
-                                            <button
-                                                type="button"
-                                                onClick={() => setFormNota(prev => ({ ...prev, items: prev.items.map(it => ({ ...it, q: 0 })) }))}
-                                                className="text-xs font-black text-rose-600 hover:underline"
-                                            >
-                                                Poner todo en 0
-                                            </button>
-                                        </div>
-
+                                    {/* ── LOS 3 PRODUCTOS COMPACTOS: PRECIO MODIFICABLE + CANTIDAD GRANDE + SUBTOTAL (SIN SUMAR RÁPIDO) ── */}
+                                    <div className="space-y-2.5">
                                         {formNota.items.map((item) => {
                                             const prodStyle = PRODUCTOS_POLACA.find(p => p.id === item.id) || PRODUCTOS_POLACA[0];
                                             const q = parseInt(item.q) || 0;
@@ -3097,408 +3011,407 @@
                                             return (
                                                 <div
                                                     key={item.id}
-                                                    className={`p-4 rounded-3xl border-2 transition-all ${
-                                                        q > 0 ? `${prodStyle.bgCard} shadow-md` : 'bg-slate-50 border-slate-200'
+                                                    className={`p-3 rounded-2xl border-2 transition-all ${
+                                                        q > 0 ? `${prodStyle.bgCard} shadow-sm` : 'bg-slate-50 border-slate-200'
                                                     }`}
                                                 >
-                                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                                        {/* Nombre y Precio */}
-                                                        <div>
-                                                            <div className="flex items-center gap-2">
-                                                                <span className="text-2xl">{prodStyle.emoji}</span>
-                                                                <span className={`text-lg sm:text-xl font-black ${prodStyle.textCls}`}>
+                                                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                                                        {/* Producto + Opción de Modificar el Precio */}
+                                                        <div className="min-w-[145px]">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-xl">{prodStyle.emoji}</span>
+                                                                <span className={`text-base sm:text-lg font-black ${prodStyle.textCls}`}>
                                                                     {item.nombreCorto}
                                                                 </span>
-                                                                <span className={`px-2.5 py-0.5 rounded-xl text-sm font-black ${prodStyle.badgeCls}`}>
-                                                                    Venta: ${Number(item.pvd).toFixed(2)}
-                                                                </span>
                                                             </div>
-                                                            <p className="text-xs font-bold text-slate-500 mt-0.5">
-                                                                Compra IVA incl.: ${Number(item.costo).toFixed(2)} • Ganancia: +${(item.pvd - item.costo).toFixed(2)}/u
-                                                            </p>
-                                                        </div>
-
-                                                        {/* Input Gigante + Subtotal Gigante */}
-                                                        <div className="flex items-center justify-between sm:justify-end gap-3">
-                                                            <div className="flex items-center gap-1.5">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => cambiarCantidadNota(item.id, -1)}
-                                                                    className="w-12 h-14 rounded-2xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-slate-300 font-black text-2xl flex items-center justify-center active:scale-95 shadow-sm"
-                                                                >
-                                                                    -
-                                                                </button>
+                                                            <div className="flex items-center gap-1.5 mt-1">
+                                                                <span className="text-[11px] font-black uppercase text-slate-600">Precio $:</span>
                                                                 <input
                                                                     type="number"
-                                                                    inputMode="numeric"
-                                                                    value={q === 0 ? '' : q}
-                                                                    placeholder="0"
-                                                                    onChange={(e) => fijarCantidadNota(item.id, e.target.value)}
-                                                                    className="w-28 sm:w-32 h-14 text-center text-3xl sm:text-4xl font-black bg-white border-2 border-slate-400 rounded-2xl focus:border-[#075E54] outline-none shadow-inner"
+                                                                    step="0.01"
+                                                                    inputMode="decimal"
+                                                                    value={item.pvd}
+                                                                    onChange={(e) => cambiarPrecioNota(item.id, e.target.value)}
+                                                                    className="w-20 px-2 py-1 text-center font-black text-sm bg-white border-2 border-emerald-500 rounded-lg text-slate-900 outline-none focus:ring-2 focus:ring-emerald-400"
+                                                                    title="Modificar precio unitario de venta"
                                                                 />
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => cambiarCantidadNota(item.id, 1)}
-                                                                    className={`w-12 h-14 rounded-2xl font-black text-2xl flex items-center justify-center active:scale-95 shadow ${prodStyle.btnPlusCls}`}
-                                                                >
-                                                                    +
-                                                                </button>
-                                                            </div>
-
-                                                            <div className="text-right min-w-[95px]">
-                                                                <span className="text-[10px] font-black uppercase text-slate-500 block">Subtotal</span>
-                                                                <span className="text-2xl sm:text-3xl font-black text-slate-900">
-                                                                    ${subtotal.toFixed(2)}
-                                                                </span>
                                                             </div>
                                                         </div>
-                                                    </div>
 
-                                                    {/* Botones Grandes de Suma Rápida (+5, +10, +20, +50, etc.) */}
-                                                    <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-200/80">
-                                                        <span className="text-[11px] font-black uppercase text-slate-500 mr-1">Sumar rápido:</span>
-                                                        {[1, 5, 10, 12, 20, 24, 50, 100].map(delta => (
-                                                            <button
-                                                                key={delta}
-                                                                type="button"
-                                                                onClick={() => cambiarCantidadNota(item.id, delta)}
-                                                                className="px-3 py-2 rounded-xl bg-white hover:bg-slate-900 hover:text-white text-slate-900 border border-slate-300 font-black text-sm shadow-sm active:scale-95 transition-all"
-                                                            >
-                                                                +{delta}
-                                                            </button>
-                                                        ))}
-                                                        {q > 0 && (
+                                                        {/* Cantidad con números grandes (- / input / +) */}
+                                                        <div className="flex items-center gap-1.5">
                                                             <button
                                                                 type="button"
-                                                                onClick={() => fijarCantidadNota(item.id, 0)}
-                                                                className="ml-auto px-3 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-black text-xs uppercase"
+                                                                onClick={() => cambiarCantidadNota(item.id, -1)}
+                                                                className="w-11 h-12 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-slate-300 font-black text-2xl flex items-center justify-center active:scale-95"
                                                             >
-                                                                Borrar (0)
+                                                                -
                                                             </button>
-                                                        )}
+                                                            <input
+                                                                type="number"
+                                                                inputMode="numeric"
+                                                                value={q === 0 ? '' : q}
+                                                                placeholder="0"
+                                                                onChange={(e) => fijarCantidadNota(item.id, e.target.value)}
+                                                                className="w-24 sm:w-28 h-12 text-center text-2xl sm:text-3xl font-black bg-white border-2 border-slate-400 rounded-xl focus:border-[#075E54] outline-none"
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => cambiarCantidadNota(item.id, 1)}
+                                                                className={`w-11 h-12 rounded-xl font-black text-2xl flex items-center justify-center active:scale-95 shadow ${prodStyle.btnPlusCls}`}
+                                                            >
+                                                                +
+                                                            </button>
+                                                        </div>
+
+                                                        {/* Subtotal del ítem */}
+                                                        <div className="text-right min-w-[85px] ml-auto sm:ml-0">
+                                                            <span className="text-[10px] font-black uppercase text-slate-500 block">Subtotal</span>
+                                                            <span className="text-xl sm:text-2xl font-black text-slate-900">
+                                                                ${subtotal.toFixed(2)}
+                                                            </span>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             );
                                         })}
                                     </div>
 
-                                    {/* ── BARRA TOTALIZADORA GIGANTE Y BOTÓN DE GRABAR ── */}
-                                    <div className="bg-slate-900 text-white p-5 rounded-3xl shadow-xl space-y-4">
-                                        <div className="flex flex-wrap items-center justify-between gap-4">
-                                            <div>
-                                                <span className="text-xs font-black uppercase tracking-wider text-emerald-400 block">
-                                                    TOTAL A COBRAR ({totalesNotaActiva.totalUnidades} unidades)
-                                                </span>
-                                                <div className="text-4xl sm:text-5xl font-black text-[#25D366] tracking-tight leading-none mt-1">
-                                                    ${totalesNotaActiva.totalMonto.toFixed(2)}
-                                                </div>
-                                                <span className="text-xs font-bold text-slate-300 mt-1 block">
-                                                    Costo: ${totalesNotaActiva.totalCosto.toFixed(2)} • Utilidad de esta nota: <strong className="text-emerald-300">+${totalesNotaActiva.totalUtilidad.toFixed(2)}</strong>
-                                                </span>
+                                    {/* ── BARRA TOTALIZADORA, BOTÓN GRABAR Y BOTÓN DESCARGAR PDF DE LA NOTA ── */}
+                                    <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-lg flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <span className="text-[11px] font-black uppercase text-emerald-400 block">
+                                                TOTAL NOTA ({totalesNotaActiva.totalUnidades} u.)
+                                            </span>
+                                            <div className="text-3xl sm:text-4xl font-black text-[#25D366] leading-none mt-0.5">
+                                                ${totalesNotaActiva.totalMonto.toFixed(2)}
                                             </div>
+                                        </div>
 
-                                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+                                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                            <button
+                                                type="button"
+                                                onClick={descargarPdfNotaActiva}
+                                                className="px-4 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase shadow flex items-center justify-center gap-1.5"
+                                                title="Descargar PDF de esta Nota de Venta"
+                                            >
+                                                <Icon name="file-down" size={18} />
+                                                <span>📄 Descargar PDF</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={guardarVentaNota}
+                                                className="flex-1 sm:flex-initial px-6 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-sm sm:text-base uppercase tracking-wide shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                                            >
+                                                <Icon name="check-circle" size={20} />
+                                                <span>{editandoVentaId ? 'ACTUALIZAR NOTA' : 'GRABAR NOTA'}</span>
+                                            </button>
+                                            {editandoVentaId && (
                                                 <button
                                                     type="button"
-                                                    onClick={guardarVentaNota}
-                                                    className="px-7 py-4 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-base sm:text-lg uppercase tracking-wider shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2"
+                                                    onClick={limpiarFormNota}
+                                                    className="px-3 py-3 rounded-xl bg-slate-700 text-white font-black text-xs uppercase"
                                                 >
-                                                    <Icon name="check-circle" size={22} />
-                                                    <span>{editandoVentaId ? 'ACTUALIZAR NOTA' : 'GRABAR NOTA DE VENTA'}</span>
+                                                    Cancelar
                                                 </button>
-                                                {editandoVentaId && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={limpiarFormNota}
-                                                        className="px-4 py-3 rounded-2xl bg-slate-700 text-white font-black text-xs uppercase"
-                                                    >
-                                                        Cancelar
-                                                    </button>
-                                                )}
-                                            </div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* ── COLUMNA DERECHA (5 COL): PANTALLA ADJUNTA EN TIEMPO REAL (SUMA DE NOTAS, PRODUCTO VENDIDO Y VALOR COBRADO) ── */}
-                            <div className="lg:col-span-5 space-y-4">
-                                {/* Tarjeta de Cuadre Total de Facturas Hasta Hoy (100% Vendido) */}
-                                <div className="bg-gradient-to-br from-emerald-900 via-[#075E54] to-slate-900 text-white p-4 sm:p-5 rounded-3xl shadow-xl border-2 border-emerald-400/40 space-y-3">
-                                    <div className="flex items-start justify-between gap-2">
+                            {/* ── COLUMNA DERECHA (5 COL): ÚNICAMENTE LA INFORMACIÓN SUMADA DEL DÍA EN TIEMPO REAL ── */}
+                            <div className="lg:col-span-5 bg-white rounded-2xl border-2 border-slate-200 shadow-lg overflow-hidden">
+                                <div className="bg-slate-900 text-white p-4">
+                                    <div className="flex items-center justify-between gap-2">
                                         <div>
-                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#25D366] text-[#075E54] text-[10px] font-black uppercase">
-                                                ✅ 100% Producto de Facturas Vendido Hasta Hoy
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
+                                                📊 VENTAS EN TIEMPO REAL DEL DÍA ({resumenTiempoRealAdjunto.fechaDiaActivo})
                                             </span>
-                                            <h3 className="text-base sm:text-lg font-black uppercase mt-1">
-                                                Cuadre Total Acumulado Hasta Hoy ({today})
+                                            <h3 className="text-base sm:text-lg font-black uppercase">
+                                                Cuánto Voy Vendiendo Hoy y Suma Total del Día
                                             </h3>
-                                            <p className="text-[11px] text-emerald-100 font-bold">
-                                                {liquidacionFacturasConsumidorFinal.totalFacturasHastaHoy} facturas ingresadas (${liquidacionFacturasConsumidorFinal.totalMontoFacturasHastaHoy.toFixed(2)}) • Stock pendiente: 0 u. (Arranca 100% cuadrado desde hoy)
-                                            </p>
                                         </div>
+                                        <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-[#25D366] text-xs font-black border border-emerald-400/30">
+                                            {resumenTiempoRealAdjunto.totalNotas} notas hoy
+                                        </span>
                                     </div>
 
-                                    <div className="grid grid-cols-3 gap-2">
-                                        <div className="bg-black/30 border border-white/15 p-2.5 rounded-2xl">
-                                            <span className="text-[9px] font-black uppercase text-emerald-300 block">Venta Total Hasta Hoy</span>
-                                            <span className="text-xl sm:text-2xl font-black text-[#25D366] leading-tight">
-                                                ${liquidacionFacturasConsumidorFinal.ventaTotalHastaHoy.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-slate-300 block">
-                                                {liquidacionFacturasConsumidorFinal.totalUnidadesVendidasHastaHoy} u. vendidas
+                                    {/* Suma Total del Día al Final del Día */}
+                                    <div className="grid grid-cols-2 gap-2.5 mt-3">
+                                        <div className="bg-emerald-950/90 border border-emerald-500/40 p-3 rounded-xl">
+                                            <span className="text-[10px] font-black uppercase text-emerald-300 block">Suma Total del Día ($)</span>
+                                            <span className="text-2xl sm:text-3xl font-black text-[#25D366] leading-tight">
+                                                ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)}
                                             </span>
                                         </div>
-                                        <div className="bg-black/30 border border-white/15 p-2.5 rounded-2xl">
-                                            <span className="text-[9px] font-black uppercase text-amber-300 block">Utilidad Bruta Ganada</span>
-                                            <span className="text-xl sm:text-2xl font-black text-amber-300 leading-tight">
-                                                +${liquidacionFacturasConsumidorFinal.utilidadBrutaGanadaHastaHoy.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-slate-300 block">
-                                                Costo: ${liquidacionFacturasConsumidorFinal.costoTotalVendidoHastaHoy.toFixed(2)}
-                                            </span>
-                                        </div>
-                                        <div className="bg-black/30 border border-white/15 p-2.5 rounded-2xl">
-                                            <span className="text-[9px] font-black uppercase text-sky-300 block">Utilidad Neta Real</span>
-                                            <span className="text-xl sm:text-2xl font-black text-white leading-tight">
-                                                ${liquidacionFacturasConsumidorFinal.utilidadNetaGanadaHastaHoy.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-slate-300 block">
-                                                Gastos: -${liquidacionFacturasConsumidorFinal.totalGastosHastaHoy.toFixed(2)}
+                                        <div className="bg-slate-800 border border-slate-700 p-3 rounded-xl">
+                                            <span className="text-[10px] font-black uppercase text-sky-300 block">Total Unidades Hoy</span>
+                                            <span className="text-2xl sm:text-3xl font-black text-white leading-tight">
+                                                {resumenTiempoRealAdjunto.totalUnidadesVendidas} <span className="text-sm">u.</span>
                                             </span>
                                         </div>
                                     </div>
-
-                                    {/* Desglose de Unidades Vendidas Hasta Hoy por Producto */}
-                                    <div className="grid grid-cols-3 gap-1.5 text-center bg-white/10 p-2 rounded-2xl text-xs font-black">
-                                        <div>
-                                            <span className="text-[10px] text-emerald-200 block">🥛 Vaso 165g</span>
-                                            <span>{liquidacionFacturasConsumidorFinal.unidadesTotalesVendidasHastaHoy.p1} u.</span>
-                                        </div>
-                                        <div>
-                                            <span className="text-[10px] text-emerald-200 block">🥤 Vaso 340g</span>
-                                            <span>{liquidacionFacturasConsumidorFinal.unidadesTotalesVendidasHastaHoy.p2} u.</span>
-                                        </div>
-                                        <div>
-                                            <span className="text-[10px] text-emerald-200 block">🍶 Botella 1/2L</span>
-                                            <span>{liquidacionFacturasConsumidorFinal.unidadesTotalesVendidasHastaHoy.p3} u.</span>
-                                        </div>
-                                    </div>
-
-                                    {liquidacionFacturasConsumidorFinal.totalUnidadesCF > 0 && (
-                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                            <span className="text-[11px] font-bold text-emerald-200">
-                                                Incluye {liquidacionFacturasConsumidorFinal.totalUnidadesCF} u. (${liquidacionFacturasConsumidorFinal.totalMontoCF.toFixed(2)}) cuadradas como Consumidor Final.
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={asentarCuadreConsumidorFinalEnFirme}
-                                                className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] text-[11px] font-black uppercase shadow"
-                                            >
-                                                📌 Guardar Nota Cuadre en Firme
-                                            </button>
-                                        </div>
-                                    )}
                                 </div>
 
-                                <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-xl overflow-hidden">
-                                    <div className="bg-slate-900 text-white p-4 sm:p-5">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div>
-                                                <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
-                                                    📊 PANTALLA ADJUNTA EN TIEMPO REAL
-                                                </span>
-                                                <h3 className="text-lg font-black uppercase">
-                                                    Total Producto Vendido y Valor Cobrado
-                                                </h3>
-                                            </div>
-                                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-[#25D366] text-xs font-black border border-emerald-400/30">
-                                                {resumenTiempoRealAdjunto.totalNotas} notas
-                                            </span>
-                                        </div>
-
-                                        {/* Filtro rápido: Hoy / Semana / Mes / Todas */}
-                                        <div className="grid grid-cols-4 gap-1.5 mt-3 bg-slate-800 p-1 rounded-2xl">
-                                            {[
-                                                { id: 'hoy', label: 'Hoy' },
-                                                { id: 'semana', label: 'Semana' },
-                                                { id: 'mes', label: 'Mes' },
-                                                { id: 'todas', label: 'Todas' }
-                                            ].map(op => (
-                                                <button
-                                                    key={op.id}
-                                                    type="button"
-                                                    onClick={() => setFiltroPantallaAdjunta(op.id)}
-                                                    className={`py-2 rounded-xl text-xs font-black uppercase transition-all ${
-                                                        filtroPantallaAdjunta === op.id
-                                                            ? 'bg-[#25D366] text-[#075E54] shadow'
-                                                            : 'text-slate-300 hover:text-white'
-                                                    }`}
-                                                >
-                                                    {op.label}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        {/* Totales Gigantes en Tiempo Real */}
-                                        <div className="grid grid-cols-3 gap-2.5 mt-4">
-                                            <div className="bg-emerald-950/90 border border-emerald-500/40 p-3 rounded-2xl">
-                                                <span className="text-[10px] font-black uppercase text-emerald-300 block">Valor Cobrado</span>
-                                                <span className="text-2xl sm:text-3xl font-black text-[#25D366] leading-tight">
-                                                    ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)}
-                                                </span>
-                                            </div>
-                                            <div className="bg-slate-800 border border-slate-700 p-3 rounded-2xl">
-                                                <span className="text-[10px] font-black uppercase text-sky-300 block">Prod. Vendido</span>
-                                                <span className="text-2xl sm:text-3xl font-black text-white leading-tight">
-                                                    {resumenTiempoRealAdjunto.totalUnidadesVendidas} <span className="text-sm">u.</span>
-                                                </span>
-                                            </div>
-                                            <div className="bg-slate-800 border border-slate-700 p-3 rounded-2xl">
-                                                <span className="text-[10px] font-black uppercase text-amber-300 block">Utilidad Venta</span>
-                                                <span className="text-2xl sm:text-3xl font-black text-amber-300 leading-tight">
-                                                    +${resumenTiempoRealAdjunto.totalUtilidadVenta.toFixed(2)}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Desglose Real por Producto Vendido y Valor Cobrado */}
-                                    <div className="p-4 sm:p-5 space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <h4 className="text-xs font-black uppercase text-slate-600">
-                                                Detalle en Vivo por Producto Vendido:
-                                            </h4>
-                                            {liquidacionFacturasConsumidorFinal.totalUnidadesCF > 0 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setIncluirCFEnAdjunta(prev => !prev)}
-                                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-all ${
-                                                        incluirCFEnAdjunta
-                                                            ? 'bg-emerald-700 text-white border-emerald-700'
-                                                            : 'bg-slate-100 text-slate-700 border-slate-300'
-                                                    }`}
-                                                >
-                                                    {incluirCFEnAdjunta ? '✓ Cuadrado 100% con Facturas (CF)' : 'Ver Solo Notas Individuales'}
-                                                </button>
-                                            )}
-                                        </div>
-
-                                        <div className="space-y-2">
-                                            {resumenTiempoRealAdjunto.porProducto.map(prod => (
-                                                <div key={prod.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                                {/* Cuánto voy vendiendo de cada uno de los 3 ítems en el día */}
+                                <div className="p-4 space-y-3">
+                                    <h4 className="text-xs font-black uppercase text-slate-600">
+                                        Vendido Hoy por Cada Ítem:
+                                    </h4>
+                                    <div className="space-y-2">
+                                        {resumenTiempoRealAdjunto.porProducto.map(prod => (
+                                            <div key={prod.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-xl">{prod.emoji}</span>
                                                     <div>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span className="text-lg">{prod.emoji}</span>
-                                                            <span className="font-black text-sm text-slate-900">{prod.nombreCorto}</span>
-                                                            <span className="text-xs font-bold text-slate-500">(${prod.pvd.toFixed(2)})</span>
+                                                        <span className="font-black text-sm text-slate-900 block">{prod.nombreCorto}</span>
+                                                        <span className="text-[11px] font-bold text-slate-500">Precio base: ${prod.pvd.toFixed(2)}</span>
+                                                    </div>
+                                                </div>
+                                                <div className="text-right">
+                                                    <span className="text-lg font-black text-slate-900 block leading-none">
+                                                        {prod.unidadesVendidas} u.
+                                                    </span>
+                                                    <span className="text-sm font-black text-emerald-700">
+                                                        ${prod.valorCobrado.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* Notas de Venta del Día con opción directa de Descargar PDF de cada Nota */}
+                                    <div className="pt-3 border-t border-slate-200">
+                                        <h4 className="text-xs font-black uppercase text-slate-600 mb-2">
+                                            Notas de Venta del Día ({resumenTiempoRealAdjunto.notas.length}):
+                                        </h4>
+
+                                        {resumenTiempoRealAdjunto.notas.length === 0 ? (
+                                            <div className="text-center py-5 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-400 font-bold text-xs">
+                                                Aún no hay notas registradas en esta fecha ({resumenTiempoRealAdjunto.fechaDiaActivo}).
+                                            </div>
+                                        ) : (
+                                            <div className="space-y-2 max-h-[360px] overflow-y-auto custom-scrollbar pr-1">
+                                                {resumenTiempoRealAdjunto.notas.map(v => (
+                                                    <div key={v.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div>
+                                                                <span className="font-black text-sm text-slate-900 block">{v.cliente}</span>
+                                                                <span className="text-[11px] text-slate-400 font-bold block">
+                                                                    {v.fecha} {v.hora || ''} • {v.numeroNota}
+                                                                </span>
+                                                            </div>
+                                                            <div className="text-right shrink-0">
+                                                                <span className="text-base font-black text-emerald-800 block leading-none">
+                                                                    ${Number(v.totalMonto).toFixed(2)}
+                                                                </span>
+                                                                <span className="text-[11px] font-black text-slate-500">
+                                                                    {v.totalUnidades} u.
+                                                                </span>
+                                                            </div>
                                                         </div>
-                                                        <span className="text-[11px] font-bold text-emerald-700 block">
-                                                            Utilidad: +${prod.utilidad.toFixed(2)} (Costo: ${prod.costoTotal.toFixed(2)})
-                                                        </span>
+
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-200/70">
+                                                            <div className="flex flex-wrap gap-1">
+                                                                {(v.items || []).filter(i => i.q > 0).map((it, idx) => (
+                                                                    <span key={idx} className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-black text-slate-700">
+                                                                        {it.q}x {it.nombreCorto || it.peso} (${Number(it.pvd).toFixed(2)})
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                            <div className="flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => descargarPdfNotaVenta(v)}
+                                                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                                                                    title="Descargar PDF de esta Nota de Venta"
+                                                                >
+                                                                    <span>📄 PDF</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => compartirNotaWhatsApp(v)}
+                                                                    className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black"
+                                                                >
+                                                                    WA
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => editarVentaNota(v)}
+                                                                    className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-black"
+                                                                >
+                                                                    Editar
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => eliminarVentaNota(v)}
+                                                                    className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black"
+                                                                >
+                                                                    ✕
+                                                                </button>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    <div className="text-right">
-                                                        <span className="text-lg font-black text-slate-900 block leading-none">
-                                                            {prod.unidadesVendidas} u.
-                                                        </span>
-                                                        <span className="text-base font-black text-emerald-700">
-                                                            ${prod.valorCobrado.toFixed(2)}
-                                                        </span>
-                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ═══════════════════════════════════════════════════════════════════════════
+                        PESTAÑA 2: CARGA DEL DÍA (EXTREMADAMENTE ÁGIL: FECHA, CIUDAD Y CUÁNTAS CARGO DE CADA ÍTEM AL INICIAR RUTA)
+                    ═══════════════════════════════════════════════════════════════════════════ */}
+                    {activeTab === 'cargaDia' && (
+                        <div className="max-w-4xl mx-auto space-y-5 fade-in">
+                            <div className="bg-white rounded-3xl border-2 border-emerald-600/30 shadow-xl overflow-hidden">
+                                <div className="bg-[#075E54] text-white p-4 sm:p-5 flex items-center justify-between">
+                                    <div>
+                                        <span className="text-[11px] font-black uppercase text-[#25D366] block">
+                                            🚚 REGISTRO SÚPER ÁGIL AL INICIAR RUTA
+                                        </span>
+                                        <h2 className="text-xl sm:text-2xl font-black">
+                                            Carga del Día (Fecha, Ciudad y Cantidad de Cada Ítem)
+                                        </h2>
+                                    </div>
+                                </div>
+
+                                <div className="p-5 space-y-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">1. Fecha de Carga:</label>
+                                            <input
+                                                type="date"
+                                                value={formCargaDia.fecha}
+                                                onChange={(e) => setFormCargaDia(prev => ({ ...prev, fecha: e.target.value }))}
+                                                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-300 font-black text-base outline-none focus:border-[#075E54]"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">2. Ciudad / Ruta:</label>
+                                            <input
+                                                type="text"
+                                                placeholder="Escribe la ciudad o ruta..."
+                                                value={formCargaDia.ciudad}
+                                                onChange={(e) => setFormCargaDia(prev => ({ ...prev, ciudad: e.target.value }))}
+                                                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-300 font-black text-base outline-none focus:border-[#075E54]"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-xs font-black uppercase text-slate-600 block mb-2">
+                                            3. ¿Cuántas unidades cargas de cada ítem al iniciar ruta?
+                                        </label>
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            {PRODUCTOS_POLACA.map(p => (
+                                                <div key={p.id} className={`p-4 rounded-2xl border-2 ${p.bgCard} text-center space-y-2`}>
+                                                    <div className="text-2xl">{p.emoji}</div>
+                                                    <span className="font-black text-base text-slate-900 block">{p.nombreCorto}</span>
+                                                    <input
+                                                        type="number"
+                                                        inputMode="numeric"
+                                                        placeholder="0"
+                                                        value={formCargaDia[p.id]}
+                                                        onChange={(e) => setFormCargaDia(prev => ({ ...prev, [p.id]: e.target.value }))}
+                                                        className="w-full h-14 text-center text-3xl font-black bg-white border-2 border-slate-400 rounded-xl outline-none focus:border-[#075E54]"
+                                                    />
                                                 </div>
                                             ))}
                                         </div>
-
-                                        {/* Lista en Tiempo Real de las Notas de Venta sumadas */}
-                                        <div className="pt-3 border-t border-slate-200">
-                                            <div className="flex items-center justify-between mb-2">
-                                                <h4 className="text-xs font-black uppercase text-slate-600">
-                                                    Notas de Venta Sumadas ({resumenTiempoRealAdjunto.notas.length}):
-                                                </h4>
-                                            </div>
-
-                                            {resumenTiempoRealAdjunto.notas.length === 0 ? (
-                                                <div className="text-center py-6 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-400 font-bold text-xs">
-                                                    Aún no hay notas de venta en este filtro. Graba una nota a la izquierda y se sumará al instante.
-                                                </div>
-                                            ) : (
-                                                <div className="space-y-2 max-h-[420px] overflow-y-auto custom-scrollbar pr-1">
-                                                    {resumenTiempoRealAdjunto.notas.map(v => (
-                                                        <div key={v.id} className="p-3 rounded-2xl bg-slate-50 hover:bg-emerald-50/50 border border-slate-200 transition-all">
-                                                            <div className="flex items-start justify-between gap-2">
-                                                                <div>
-                                                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                                                        <span className="font-black text-sm text-slate-900">{v.cliente}</span>
-                                                                        <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[11px] font-black">
-                                                                            📍 {v.ciudad || v.direccion || 'Ruta'}
-                                                                        </span>
-                                                                    </div>
-                                                                    <span className="text-[11px] text-slate-400 font-bold block">
-                                                                        {v.fecha} {v.hora || ''} • {v.numeroNota}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="text-right shrink-0">
-                                                                    <span className="text-lg font-black text-emerald-800 block leading-none">
-                                                                        ${Number(v.totalMonto).toFixed(2)}
-                                                                    </span>
-                                                                    <span className="text-[11px] font-black text-slate-500">
-                                                                        {v.totalUnidades} u.
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-
-                                                            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-200/70">
-                                                                <div className="flex flex-wrap gap-1">
-                                                                    {(v.items || []).filter(i => i.q > 0).map((it, idx) => (
-                                                                        <span key={idx} className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-black text-slate-700">
-                                                                            {it.q}x {it.nombreCorto || it.peso}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                                <div className="flex items-center gap-1">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => compartirNotaWhatsApp(v)}
-                                                                        className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black"
-                                                                        title="WhatsApp"
-                                                                    >
-                                                                        WA
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => descargarPdfNotaVenta(v)}
-                                                                        className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800 text-[11px] font-black"
-                                                                        title="PDF"
-                                                                    >
-                                                                        PDF
-                                                                    </button>
-                                                                    {!v.esConsumidorFinalAuto && (
-                                                                        <>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => editarVentaNota(v)}
-                                                                                className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-black"
-                                                                            >
-                                                                                Editar
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => eliminarVentaNota(v)}
-                                                                                className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black"
-                                                                            >
-                                                                                ✕
-                                                                            </button>
-                                                                        </>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
                                     </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={guardarCargaDelDia}
+                                        className="w-full py-4 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-base uppercase tracking-wider shadow-lg active:scale-95 transition-all"
+                                    >
+                                        {editandoCargaId ? 'ACTUALIZAR CARGA DEL DÍA' : 'GUARDAR CARGA DEL DÍA'}
+                                    </button>
                                 </div>
+                            </div>
+
+                            {/* Resumen en tiempo real de Carga del Día vs Vendido en el Día */}
+                            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+                                <h3 className="text-sm font-black uppercase text-slate-800">
+                                    📊 Control del Día ({resumenCargaVsVentaDia.fecha}): Cargado al Iniciar vs Vendido en el Día
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    {PRODUCTOS_POLACA.map(p => (
+                                        <div key={p.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                                            <span className="font-black text-sm text-slate-900 block">{p.emoji} {p.nombreCorto}</span>
+                                            <div className="flex justify-between text-xs font-bold text-slate-600">
+                                                <span>Cargado al iniciar:</span>
+                                                <span className="font-black text-slate-900">{resumenCargaVsVentaDia.cargado[p.id]} u.</span>
+                                            </div>
+                                            <div className="flex justify-between text-xs font-bold text-emerald-700">
+                                                <span>(-) Vendido hoy:</span>
+                                                <span className="font-black">{resumenCargaVsVentaDia.vendido[p.id]} u.</span>
+                                            </div>
+                                            <div className="flex justify-between text-xs font-black pt-1 border-t border-slate-200">
+                                                <span>(=) Queda en camión:</span>
+                                                <span className="text-indigo-900 text-sm">{resumenCargaVsVentaDia.restante[p.id]} u.</span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Historial de Cargas del Día */}
+                            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+                                <h3 className="text-sm font-black uppercase text-slate-700">
+                                    Historial de Cargas Registradas ({cargas.length})
+                                </h3>
+                                {cargas.length === 0 ? (
+                                    <p className="text-xs text-slate-400 font-bold py-4 text-center">No hay cargas registradas.</p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {[...cargas].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).map(c => {
+                                            const q1 = c.p1 !== undefined ? c.p1 : ((c.items || []).find(i => normalizarIdProducto(i) === 'p1')?.q || 0);
+                                            const q2 = c.p2 !== undefined ? c.p2 : ((c.items || []).find(i => normalizarIdProducto(i) === 'p2')?.q || 0);
+                                            const q3 = c.p3 !== undefined ? c.p3 : ((c.items || []).find(i => normalizarIdProducto(i) === 'p3')?.q || 0);
+                                            return (
+                                                <div key={c.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <span className="font-black text-sm text-slate-900">{c.fecha} • 📍 {c.ciudad || c.rutaNombre || 'Ruta'}</span>
+                                                        <span className="block text-xs font-bold text-slate-600 mt-0.5">
+                                                            🥛 Vaso 165g: <strong>{q1} u.</strong> | 🥤 Vaso 340g: <strong>{q2} u.</strong> | 🍶 Botella 1/2L: <strong>{q3} u.</strong>
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditandoCargaId(c.id);
+                                                                setFormCargaDia({
+                                                                    fecha: c.fecha || today,
+                                                                    ciudad: c.ciudad || c.rutaNombre || '',
+                                                                    p1: q1,
+                                                                    p2: q2,
+                                                                    p3: q3
+                                                                });
+                                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                            }}
+                                                            className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-xs font-black"
+                                                        >
+                                                            Editar
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => eliminarCargaDelDia(c.id)}
+                                                            className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-black"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -4377,10 +4290,78 @@
                     )}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 6: CAJA Y UTILIDAD REAL (DIARIA, SEMANAL, MENSUAL Y CUADRE TOTAL HASTA HOY)
+                        PESTAÑA 4: CUÁNTO VENDÍ EN EL DÍA, CUÁNTO ES VENTA TOTAL Y CUÁNTO ES DE UTILIDAD
                     ═══════════════════════════════════════════════════════════════════════════ */}
                     {activeTab === 'caja' && (
                         <div className="space-y-5 fade-in">
+                            {/* TARJETA PRINCIPAL GIGANTE: CUÁNTO VENDÍ EN EL DÍA, VENTA TOTAL Y UTILIDAD DEL DÍA */}
+                            <div className="bg-white rounded-3xl border-2 border-emerald-600/40 shadow-xl overflow-hidden">
+                                <div className="bg-[#075E54] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <span className="text-xs font-black uppercase text-[#25D366] block">
+                                            📊 RESUMEN DIRECTO DEL DÍA
+                                        </span>
+                                        <h2 className="text-xl sm:text-2xl font-black">
+                                            ¿Cuánto Vendí en el Día, Cuánto es Venta Total y Cuánto es de Utilidad?
+                                        </h2>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs font-black uppercase text-emerald-100">Fecha del Día:</span>
+                                        <input
+                                            type="date"
+                                            value={fechaCajaDia}
+                                            onChange={(e) => setFechaCajaDia(e.target.value)}
+                                            className="px-3.5 py-2 rounded-xl bg-white text-slate-900 font-black text-sm outline-none shadow"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="p-5 space-y-4">
+                                    {/* Los 3 Indicadores Gigantes solicitados */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        {/* 1. Cuánto Vendí en el Día (Unidades) */}
+                                        <div className="p-5 rounded-3xl bg-sky-50 border-2 border-sky-300 text-center">
+                                            <span className="text-xs font-black uppercase text-sky-900 block">
+                                                1. ¿CUÁNTO VENDÍ EN EL DÍA? ({fechaCajaDia})
+                                            </span>
+                                            <span className="text-4xl sm:text-5xl font-black text-slate-900 block mt-2 leading-none">
+                                                {calculosCajaYUtilidad.diario.unidadesVendidas} <span className="text-xl">u.</span>
+                                            </span>
+                                            <div className="grid grid-cols-3 gap-1 mt-3 pt-2.5 border-t border-sky-200 text-xs font-black text-slate-700">
+                                                <div>🥛 165g: {calculosCajaYUtilidad.diario.porProd.p1} u.</div>
+                                                <div>🥤 340g: {calculosCajaYUtilidad.diario.porProd.p2} u.</div>
+                                                <div>🍶 1/2L: {calculosCajaYUtilidad.diario.porProd.p3} u.</div>
+                                            </div>
+                                        </div>
+
+                                        {/* 2. Cuánto es Venta Total ($) */}
+                                        <div className="p-5 rounded-3xl bg-emerald-50 border-2 border-emerald-400 text-center">
+                                            <span className="text-xs font-black uppercase text-emerald-900 block">
+                                                2. ¿CUÁNTO ES VENTA TOTAL DEL DÍA?
+                                            </span>
+                                            <span className="text-4xl sm:text-5xl font-black text-emerald-700 block mt-2 leading-none">
+                                                ${calculosCajaYUtilidad.diario.ventaTotal.toFixed(2)}
+                                            </span>
+                                            <span className="text-xs font-bold text-slate-600 block mt-3 pt-2.5 border-t border-emerald-200">
+                                                Costo de Compra del Producto: ${calculosCajaYUtilidad.diario.costoMercaderiaVendida.toFixed(2)}
+                                            </span>
+                                        </div>
+
+                                        {/* 3. Cuánto es de Utilidad ($) */}
+                                        <div className="p-5 rounded-3xl bg-amber-50 border-2 border-amber-400 text-center">
+                                            <span className="text-xs font-black uppercase text-amber-900 block">
+                                                3. ¿CUÁNTO ES DE UTILIDAD EN EL DÍA?
+                                            </span>
+                                            <span className="text-4xl sm:text-5xl font-black text-amber-700 block mt-2 leading-none">
+                                                +${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(2)}
+                                            </span>
+                                            <span className="text-xs font-black text-slate-700 block mt-3 pt-2.5 border-t border-amber-200">
+                                                Utilidad Neta (menos gastos ${calculosCajaYUtilidad.diario.totalGastosManuales.toFixed(2)}): <strong className="text-emerald-800">${calculosCajaYUtilidad.diario.utilidadNetaReal.toFixed(2)}</strong>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                             {/* BANNER PRINCIPAL DE LIQUIDACIÓN Y CUADRE TOTAL HASTA HOY (100% FACTURAS VENDIDAS) */}
                             <div className="bg-gradient-to-r from-[#075E54] via-emerald-900 to-slate-900 text-white p-5 sm:p-6 rounded-3xl shadow-xl border-2 border-emerald-400/40 space-y-4">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
