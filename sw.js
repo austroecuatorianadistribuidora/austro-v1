@@ -1,4 +1,4 @@
-const CACHE_NAME = 'austropolaca-control-v11';
+const CACHE_NAME = 'austropolaca-control-v12';
 const ASSETS = [
   './',
   'index.html',
