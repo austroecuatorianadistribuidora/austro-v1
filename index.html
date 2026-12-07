@@ -249,12 +249,16 @@
         if (menor.join('').length < 4) return false;
         return menor.every(t => mayor.some(u => tokensParecidos(t, u)));
     };
-    // Devuelve una función que asigna cada (nombre, ciudad) a un grupo estable
+    // Devuelve una función que asigna cada (nombre, zona/ruta del día) a un grupo estable
+    const esConsumidorFinal = (nombre) => {
+        const n = normTxt(nombre);
+        return !n || n === 'cf' || n.includes('consumidor final') || n.includes('consumidor') || n === 'final';
+    };
     const crearAgrupadorClientes = () => {
         const grupos = [];
-        return (nombre, ciudad) => {
+        return (nombre, zona) => {
             const n = (nombre || 'Consumidor Final').trim();
-            const c = normTxt(ciudad);
+            const c = normTxt(zona);
             let g = grupos.find(x => x.ciudadNorm === c && x.variantes.some(vn => nombresSimilares(vn, n)));
             if (!g) {
                 g = { key: `cli_${grupos.length}_${c}`, ciudadNorm: c, variantes: [], conteo: {} };
@@ -1175,16 +1179,17 @@
                 // Estadística de clientes agrupados por similitud de nombre en esta ruta
                 const agrupar = crearAgrupadorClientes();
                 const cliMap = {};
-                ordenarPorIngreso(notasRuta).forEach(v => {
-                    const g = agrupar(v.cliente, v.ciudad || v.direccion || '');
-                    const c = cliMap[g.key] = cliMap[g.key] || { grupo: g, ciudad: v.ciudad || '', monto: 0, unidades: 0, compras: 0, ultimaFecha: '' };
+                ordenarPorIngreso(notasRuta).filter(v => !esConsumidorFinal(v.cliente)).forEach(v => {
+                    const g = agrupar(v.cliente, rid);
+                    const c = cliMap[g.key] = cliMap[g.key] || { grupo: g, ciudades: new Set(), monto: 0, unidades: 0, compras: 0, ultimaFecha: '' };
+                    if (v.ciudad) c.ciudades.add(v.ciudad);
                     c.monto += Number(v.totalMonto) || 0;
                     c.unidades += Number(v.totalUnidades) || 0;
                     c.compras += 1;
                     if ((v.fecha || '') > c.ultimaFecha) c.ultimaFecha = v.fecha || '';
                 });
                 const clientes = Object.values(cliMap).map(c => ({
-                    key: c.grupo.key, nombre: c.grupo.nombre, variantes: c.grupo.variantes, ciudad: c.ciudad,
+                    key: c.grupo.key, nombre: c.grupo.nombre, variantes: c.grupo.variantes, ciudad: [...c.ciudades].join(', '),
                     monto: parseFloat(c.monto.toFixed(2)), unidades: c.unidades, compras: c.compras, ultimaFecha: c.ultimaFecha,
                     promedio: c.compras ? parseFloat((c.monto / c.compras).toFixed(2)) : 0
                 })).sort((a, b) => b.monto - a.monto);
@@ -1339,7 +1344,10 @@
             const agruparCliente = crearAgrupadorClientes();
             // Pre-agrupar todos los nombres (ordenados por ingreso) para que los grupos sean estables al filtrar
             const grupoPorNota = new Map();
-            ordenarPorIngreso(notasReales).forEach(v => grupoPorNota.set(v, agruparCliente(v.cliente, v.ciudad || v.direccion || '')));
+            ordenarPorIngreso(notasReales).forEach(v => {
+                if (esConsumidorFinal(v.cliente)) return;
+                grupoPorNota.set(v, agruparCliente(v.cliente, obtenerRutaPorFecha(v.fecha || today).id));
+            });
 
             notasReales.forEach(v => {
                 const f = v.fecha || today;
@@ -1359,6 +1367,7 @@
                 if (filtroSemanaCliente !== 'todas' && sem.clave !== filtroSemanaCliente) return;
 
                 const grupo = grupoPorNota.get(v);
+                if (!grupo) return; // Consumidor Final no entra al historial de clientes
                 const nombre = grupo.nombre;
                 const ciudad = (v.ciudad || v.direccion || 'Ruta').trim();
                 const key = grupo.key;
