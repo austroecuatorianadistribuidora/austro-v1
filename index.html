@@ -160,36 +160,36 @@
             id: 'lunes_alausi',
             dia: 'Lunes',
             diaSemana: 'Lunes',
-            nombre: 'Alausí, Chunchi, Zhud, Suscal',
-            zona: 'Lunes: Alausí, Chunchi, Zhud, Suscal',
-            pueblos: ['Alausí', 'Chunchi', 'Zhud', 'Suscal'],
+            nombre: 'Alausí, Zhud, Javín, Suscal, Chunchi',
+            zona: 'Lunes: Alausí, Zhud, Javín, Suscal, Chunchi',
+            pueblos: ['Alausí', 'Zhud', 'Javín', 'Suscal', 'Chunchi'],
             badgeColor: 'bg-blue-100 text-blue-900 border-blue-300'
         },
         {
             id: 'martes_canar',
             dia: 'Martes',
             diaSemana: 'Martes',
-            nombre: 'Tambo, Cañar',
-            zona: 'Martes: Tambo, Cañar',
-            pueblos: ['El Tambo', 'Cañar'],
+            nombre: 'Cañar, Tambo',
+            zona: 'Martes: Cañar, Tambo',
+            pueblos: ['Cañar', 'El Tambo'],
             badgeColor: 'bg-indigo-100 text-indigo-900 border-indigo-300'
         },
         {
             id: 'miercoles_oriente1',
             dia: 'Miércoles',
             diaSemana: 'Miércoles',
-            nombre: 'Gualaquiza, San Juan Bosco, Limón',
-            zona: 'Miércoles: Gualaquiza, San Juan Bosco, Limón',
-            pueblos: ['Gualaquiza', 'San Juan Bosco', 'Limón'],
+            nombre: 'Gualaquiza, Limón, San Juan Bosco',
+            zona: 'Miércoles: Gualaquiza, Limón, San Juan Bosco',
+            pueblos: ['Gualaquiza', 'Limón', 'San Juan Bosco'],
             badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300'
         },
         {
             id: 'jueves_oriente2',
             dia: 'Jueves',
             diaSemana: 'Jueves',
-            nombre: 'Méndez, Logroño, Bella Unión',
-            zona: 'Jueves: Méndez, Logroño, Bella Unión',
-            pueblos: ['Méndez', 'Logroño', 'Bella Unión'],
+            nombre: 'Méndez, Logroño, Huambi',
+            zona: 'Jueves: Méndez, Logroño, Huambi',
+            pueblos: ['Méndez', 'Logroño', 'Huambi'],
             badgeColor: 'bg-teal-100 text-teal-900 border-teal-300'
         },
         {
@@ -205,20 +205,37 @@
             id: 'domingo_yunguilla',
             dia: 'Domingo',
             diaSemana: 'Domingo',
-            nombre: 'Yunguilla, La Unión, Santa Isabel',
-            zona: 'Domingo: Yunguilla, La Unión, Santa Isabel',
-            pueblos: ['Yunguilla', 'La Unión', 'Santa Isabel'],
+            nombre: 'Yunguilla, Santa Isabel, Girón',
+            zona: 'Domingo: Yunguilla, Santa Isabel, Girón',
+            pueblos: ['Yunguilla', 'Santa Isabel', 'Girón'],
             badgeColor: 'bg-amber-100 text-amber-900 border-amber-300'
         }
     ];
 
     const TODOS_LOS_PUEBLOS = [
-        'Alausí', 'Chunchi', 'Zhud', 'Suscal',
-        'El Tambo', 'Cañar',
-        'Gualaquiza', 'San Juan Bosco', 'Limón',
-        'Méndez', 'Logroño', 'Bella Unión',
-        'Yunguilla', 'La Unión', 'Santa Isabel'
+        'Alausí', 'Zhud', 'Javín', 'Suscal', 'Chunchi',
+        'Cañar', 'El Tambo',
+        'Gualaquiza', 'Limón', 'San Juan Bosco',
+        'Méndez', 'Logroño', 'Huambi',
+        'Yunguilla', 'Santa Isabel', 'Girón'
     ];
+
+    // Clave de orden de ingreso (primero → último)
+    const claveOrdenIngreso = (v) => {
+        if (!v) return 0;
+        if (v.timestamp) return Number(v.timestamp) || 0;
+        const c = Date.parse(v.createdAt || '');
+        if (!isNaN(c)) return c;
+        const m = String(v.id || v.localId || '').match(/(\d{12,})/);
+        return m ? Number(m[1]) : 0;
+    };
+    const ordenarPorIngreso = (lista) => [...(lista || [])].sort((a, b) => claveOrdenIngreso(a) - claveOrdenIngreso(b));
+    const horaDeIngreso = (v) => {
+        if (v && v.horaIngreso) return v.horaIngreso;
+        const k = claveOrdenIngreso(v);
+        if (k > 0) return new Date(k).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return (v && v.hora) || '--:--';
+    };
 
     const obtenerRutaPorFecha = (fechaIso) => {
         try {
@@ -634,7 +651,8 @@
             const numNota = editandoVentaId
                 ? (ventasNotas.find(v => v.id === editandoVentaId)?.numeroNota || `NV-${String(ventasNotas.length).padStart(4, '0')}`)
                 : `NV-${String((ventasNotas.length || 0) + 1).padStart(4, '0')}`;
-            const horaActual = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+            const horaActual = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const notaOriginal = editandoVentaId ? ventasNotas.find(v => v.id === editandoVentaId || v.firestoreId === editandoVentaId) : null;
 
             const itemsProcesados = itemsValidos.map(it => {
                 const q = parseInt(it.q) || 0;
@@ -667,7 +685,8 @@
                     localId: editandoVentaId,
                     numeroNota: numNota,
                     fecha: fechaFinal,
-                    hora: horaActual,
+                    hora: (notaOriginal && notaOriginal.hora) || horaActual,
+                    horaIngreso: horaDeIngreso(notaOriginal) || horaActual,
                     semanaClave: semanaInfo.clave,
                     semanaEtiqueta: semanaInfo.etiqueta,
                     rutaDia: rutaFechaNota.nombre,
@@ -708,6 +727,7 @@
                 numeroNota: numNota,
                 fecha: fechaFinal,
                 hora: horaActual,
+                horaIngreso: horaActual,
                 timestamp: Date.now(),
                 semanaClave: semanaInfo.clave,
                 semanaEtiqueta: semanaInfo.etiqueta,
@@ -1036,10 +1056,10 @@
             const fechaDiaActivo = formNota.fecha || today;
 
             // Solo las notas de venta reales grabadas en el día seleccionado
-            const notasFiltradas = (ventasNotas || []).filter(v => {
+            const notasFiltradas = ordenarPorIngreso((ventasNotas || []).filter(v => {
                 if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
                 return (v.fecha || today) === fechaDiaActivo;
-            });
+            }));
 
             const porProducto = PRODUCTOS_POLACA.map(p => {
                 let unidadesVendidas = 0;
@@ -1085,6 +1105,34 @@
                 totalUtilidadVenta
             };
         }, [ventasNotas, formNota.fecha, today]);
+
+        // ── HISTORIAL POR ZONA / RUTA (orden de ingreso por día) ──
+        const [filtroRutaHistorial, setFiltroRutaHistorial] = useState('todas');
+        const historialPorRuta = useMemo(() => {
+            const reales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme);
+            const ordenRutas = ['domingo_yunguilla', 'lunes_alausi', 'martes_canar', 'miercoles_oriente1', 'jueves_oriente2', 'viernes_sabado_libre'];
+            return ordenRutas.map(rid => {
+                const ruta = RUTAS_OFICIALES.find(r => r.id === rid);
+                const notasRuta = reales.filter(v => obtenerRutaPorFecha(v.fecha || today).id === rid);
+                const porFecha = {};
+                notasRuta.forEach(v => { const f = v.fecha || today; (porFecha[f] = porFecha[f] || []).push(v); });
+                const dias = Object.keys(porFecha).sort((a, b) => b.localeCompare(a)).map(f => {
+                    const notas = ordenarPorIngreso(porFecha[f]);
+                    return {
+                        fecha: f,
+                        notas,
+                        totalMonto: parseFloat(notas.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2)),
+                        totalUnidades: notas.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
+                    };
+                });
+                return {
+                    ruta,
+                    dias,
+                    totalNotas: notasRuta.length,
+                    totalMonto: parseFloat(notasRuta.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2))
+                };
+            });
+        }, [ventasNotas, today]);
 
         // ═══════════════════════════════════════════════════════════════════════════
         // CARGA DEL DÍA: FECHA, CIUDAD Y CUÁNTAS UNIDADES CARGO DE CADA ÍTEM AL INICIAR RUTA
@@ -2759,7 +2807,8 @@
             { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad del Día', badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: 'Cuánto vendí, Venta Total y Utilidad' },
             { id: 'compras',      icon: 'file-text',   label: '5. Facturas y Pagos',        badge: `${docsCompra.length}`, desc: 'Rango de fechas + Suma total' },
             { id: 'devoluciones', icon: 'rotate-ccw',  label: '6. Devoluciones Día',        desc: '1 solo ingreso fin del día' },
-            { id: 'clientes',     icon: 'users',       label: '7. Clientes Semanal',        badge: `${historialClientesData.listaClientes.length}`, desc: 'Historial por semana' }
+            { id: 'clientes',     icon: 'users',       label: '7. Clientes Semanal',        badge: `${historialClientesData.listaClientes.length}`, desc: 'Historial por semana' },
+            { id: 'historialRutas', icon: 'map',       label: '8. Historial por Ruta',      badge: `${historialPorRuta.reduce((a, r) => a + r.totalNotas, 0)}`, desc: 'Notas por zona y día con hora' }
         ];
 
         const tpTabs = [
@@ -3251,13 +3300,16 @@
                                             </div>
                                         ) : (
                                             <div className="space-y-2 max-h-[360px] overflow-y-auto custom-scrollbar pr-1">
-                                                {resumenTiempoRealAdjunto.notas.map(v => (
+                                                {resumenTiempoRealAdjunto.notas.map((v, idxNota) => (
                                                     <div key={v.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                                                         <div className="flex items-start justify-between gap-2">
                                                             <div>
-                                                                <span className="font-black text-sm text-slate-900 block">{v.cliente}</span>
+                                                                <span className="font-black text-sm text-slate-900 block">
+                                                                    <span className="inline-block mr-1 px-1.5 rounded bg-emerald-700 text-white text-[11px]">#{idxNota + 1}</span>
+                                                                    {v.cliente}
+                                                                </span>
                                                                 <span className="text-[11px] text-slate-400 font-bold block">
-                                                                    {v.fecha} {v.hora || ''} • {v.numeroNota}
+                                                                    {v.fecha} • 🕒 Ingreso {horaDeIngreso(v)} • {v.numeroNota} • {v.ciudad || ''}
                                                                 </span>
                                                             </div>
                                                             <div className="text-right shrink-0">
@@ -3317,6 +3369,67 @@
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    )}
+
+                    {/* PESTAÑA 8: HISTORIAL POR ZONA / RUTA */}
+                    {activeTab === 'historialRutas' && (
+                        <div className="max-w-4xl mx-auto space-y-4 fade-in">
+                            <div className="bg-[#075E54] text-white rounded-3xl p-4 sm:p-5 shadow-xl">
+                                <h2 className="text-lg font-black uppercase">Historial por Zona / Ruta</h2>
+                                <p className="text-xs font-bold text-emerald-100">Notas ordenadas por orden de ingreso (primero → último) con hora</p>
+                                <div className="flex flex-wrap gap-1.5 mt-3">
+                                    <button type="button" onClick={() => setFiltroRutaHistorial('todas')} className={`px-3 py-1 rounded-lg text-[11px] font-black ${filtroRutaHistorial === 'todas' ? 'bg-white text-emerald-900' : 'bg-white/15 text-white'}`}>Todas</button>
+                                    {historialPorRuta.map(r => (
+                                        <button key={r.ruta.id} type="button" onClick={() => setFiltroRutaHistorial(r.ruta.id)} className={`px-3 py-1 rounded-lg text-[11px] font-black ${filtroRutaHistorial === r.ruta.id ? 'bg-white text-emerald-900' : 'bg-white/15 text-white'}`}>
+                                            {r.ruta.dia} ({r.totalNotas})
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {historialPorRuta.filter(r => filtroRutaHistorial === 'todas' || r.ruta.id === filtroRutaHistorial).map(r => (
+                                <div key={r.ruta.id} className="bg-white rounded-3xl border border-slate-200 shadow-md overflow-hidden">
+                                    <div className={`p-3 sm:p-4 border-b flex items-center justify-between gap-2 ${r.ruta.badgeColor}`}>
+                                        <div>
+                                            <span className="block text-sm font-black uppercase">{r.ruta.dia}</span>
+                                            <span className="block text-xs font-bold">{r.ruta.nombre}</span>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className="block text-base font-black">${r.totalMonto.toFixed(2)}</span>
+                                            <span className="block text-[11px] font-black">{r.totalNotas} notas</span>
+                                        </div>
+                                    </div>
+                                    <div className="p-3 space-y-3">
+                                        {r.dias.length === 0 ? (
+                                            <div className="text-center py-4 text-slate-400 font-bold text-xs">Sin notas registradas en esta ruta.</div>
+                                        ) : r.dias.map(d => (
+                                            <div key={d.fecha} className="rounded-2xl border border-slate-200">
+                                                <div className="px-3 py-2 bg-slate-100 flex justify-between text-xs font-black text-slate-700 rounded-t-2xl">
+                                                    <span>📅 {d.fecha}</span>
+                                                    <span>{d.notas.length} notas • {d.totalUnidades} u. • ${d.totalMonto.toFixed(2)}</span>
+                                                </div>
+                                                <div className="divide-y divide-slate-100">
+                                                    {d.notas.map((v, i) => (
+                                                        <div key={v.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <span className="text-sm font-black text-slate-900 block truncate">
+                                                                    <span className="inline-block mr-1 px-1.5 rounded bg-emerald-700 text-white text-[11px]">#{i + 1}</span>{v.cliente}
+                                                                </span>
+                                                                <span className="text-[11px] font-bold text-slate-400 block">🕒 {horaDeIngreso(v)} • {v.ciudad || ''} • {v.numeroNota}</span>
+                                                            </div>
+                                                            <div className="text-right shrink-0">
+                                                                <span className="block text-sm font-black text-emerald-800">${Number(v.totalMonto || 0).toFixed(2)}</span>
+                                                                <span className="block text-[11px] font-black text-slate-500">{v.totalUnidades} u.</span>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     )}
 
