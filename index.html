@@ -187,9 +187,9 @@
             id: 'jueves_oriente2',
             dia: 'Jueves',
             diaSemana: 'Jueves',
-            nombre: 'Méndez, Logroño, Huambi',
-            zona: 'Jueves: Méndez, Logroño, Huambi',
-            pueblos: ['Méndez', 'Logroño', 'Huambi'],
+            nombre: 'Méndez, Logroño, Huambi, Bella Unión',
+            zona: 'Jueves: Méndez, Logroño, Huambi, Bella Unión',
+            pueblos: ['Méndez', 'Logroño', 'Huambi', 'Bella Unión'],
             badgeColor: 'bg-teal-100 text-teal-900 border-teal-300'
         },
         {
@@ -205,9 +205,9 @@
             id: 'domingo_yunguilla',
             dia: 'Domingo',
             diaSemana: 'Domingo',
-            nombre: 'Yunguilla, Santa Isabel, Girón',
-            zona: 'Domingo: Yunguilla, Santa Isabel, Girón',
-            pueblos: ['Yunguilla', 'Santa Isabel', 'Girón'],
+            nombre: 'Yunguilla, La Unión, Santa Isabel, Girón',
+            zona: 'Domingo: Yunguilla, La Unión, Santa Isabel, Girón',
+            pueblos: ['Yunguilla', 'La Unión', 'Santa Isabel', 'Girón'],
             badgeColor: 'bg-amber-100 text-amber-900 border-amber-300'
         }
     ];
@@ -216,9 +216,56 @@
         'Alausí', 'Zhud', 'Javín', 'Suscal', 'Chunchi',
         'Cañar', 'El Tambo',
         'Gualaquiza', 'Limón', 'San Juan Bosco',
-        'Méndez', 'Logroño', 'Huambi',
-        'Yunguilla', 'Santa Isabel', 'Girón'
+        'Méndez', 'Logroño', 'Huambi', 'Bella Unión',
+        'Yunguilla', 'La Unión', 'Santa Isabel', 'Girón'
     ];
+
+    // ── AGRUPACIÓN INTELIGENTE DE CLIENTES CON NOMBRES SIMILARES ──
+    const PALABRAS_IGNORADAS_CLIENTE = new Set(['tienda','tiendas','abarrotes','sr','sra','srta','don','dona','doña','senor','senora','de','del','la','el','los','las','y','mi','su','comercial','micromercado','minimarket','market','bodega','despensa']);
+    const normTxt = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const tokensCliente = (s) => normTxt(s).split(' ').filter(t => t && !PALABRAS_IGNORADAS_CLIENTE.has(t));
+    const levenshtein = (a, b) => {
+        if (a === b) return 0;
+        const m = a.length, n = b.length;
+        if (!m) return n; if (!n) return m;
+        let prev = Array.from({ length: n + 1 }, (_, i) => i);
+        for (let i = 1; i <= m; i++) {
+            const cur = [i];
+            for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            prev = cur;
+        }
+        return prev[n];
+    };
+    const similitud = (a, b) => { const mx = Math.max(a.length, b.length); return mx ? 1 - levenshtein(a, b) / mx : 1; };
+    const tokensParecidos = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && similitud(a, b) >= 0.75) || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)));
+    const nombresSimilares = (a, b) => {
+        const ta = tokensCliente(a), tb = tokensCliente(b);
+        const ja = ta.join(' '), jb = tb.join(' ');
+        if (!ja || !jb) return normTxt(a) === normTxt(b);
+        if (ja === jb) return true;
+        if (similitud(ja, jb) >= 0.8) return true;
+        if (similitud([...ta].sort().join(' '), [...tb].sort().join(' ')) >= 0.85) return true;
+        const [menor, mayor] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+        if (menor.join('').length < 4) return false;
+        return menor.every(t => mayor.some(u => tokensParecidos(t, u)));
+    };
+    // Devuelve una función que asigna cada (nombre, ciudad) a un grupo estable
+    const crearAgrupadorClientes = () => {
+        const grupos = [];
+        return (nombre, ciudad) => {
+            const n = (nombre || 'Consumidor Final').trim();
+            const c = normTxt(ciudad);
+            let g = grupos.find(x => x.ciudadNorm === c && x.variantes.some(vn => nombresSimilares(vn, n)));
+            if (!g) {
+                g = { key: `cli_${grupos.length}_${c}`, ciudadNorm: c, variantes: [], conteo: {} };
+                grupos.push(g);
+            }
+            if (!g.variantes.includes(n)) g.variantes.push(n);
+            g.conteo[n] = (g.conteo[n] || 0) + 1;
+            g.nombre = Object.keys(g.conteo).sort((x, y) => g.conteo[y] - g.conteo[x] || y.length - x.length)[0];
+            return g;
+        };
+    };
 
     // Clave de orden de ingreso (primero → último)
     const claveOrdenIngreso = (v) => {
@@ -1125,9 +1172,26 @@
                         totalUnidades: notas.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
                     };
                 });
+                // Estadística de clientes agrupados por similitud de nombre en esta ruta
+                const agrupar = crearAgrupadorClientes();
+                const cliMap = {};
+                ordenarPorIngreso(notasRuta).forEach(v => {
+                    const g = agrupar(v.cliente, v.ciudad || v.direccion || '');
+                    const c = cliMap[g.key] = cliMap[g.key] || { grupo: g, ciudad: v.ciudad || '', monto: 0, unidades: 0, compras: 0, ultimaFecha: '' };
+                    c.monto += Number(v.totalMonto) || 0;
+                    c.unidades += Number(v.totalUnidades) || 0;
+                    c.compras += 1;
+                    if ((v.fecha || '') > c.ultimaFecha) c.ultimaFecha = v.fecha || '';
+                });
+                const clientes = Object.values(cliMap).map(c => ({
+                    key: c.grupo.key, nombre: c.grupo.nombre, variantes: c.grupo.variantes, ciudad: c.ciudad,
+                    monto: parseFloat(c.monto.toFixed(2)), unidades: c.unidades, compras: c.compras, ultimaFecha: c.ultimaFecha,
+                    promedio: c.compras ? parseFloat((c.monto / c.compras).toFixed(2)) : 0
+                })).sort((a, b) => b.monto - a.monto);
                 return {
                     ruta,
                     dias,
+                    clientes,
                     totalNotas: notasRuta.length,
                     totalMonto: parseFloat(notasRuta.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2))
                 };
@@ -1272,6 +1336,10 @@
             const notasReales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto);
             const semanasMap = {};
             const clientesMap = {};
+            const agruparCliente = crearAgrupadorClientes();
+            // Pre-agrupar todos los nombres (ordenados por ingreso) para que los grupos sean estables al filtrar
+            const grupoPorNota = new Map();
+            ordenarPorIngreso(notasReales).forEach(v => grupoPorNota.set(v, agruparCliente(v.cliente, v.ciudad || v.direccion || '')));
 
             notasReales.forEach(v => {
                 const f = v.fecha || today;
@@ -1290,14 +1358,16 @@
 
                 if (filtroSemanaCliente !== 'todas' && sem.clave !== filtroSemanaCliente) return;
 
-                const nombre = (v.cliente || 'Consumidor Final').trim();
+                const grupo = grupoPorNota.get(v);
+                const nombre = grupo.nombre;
                 const ciudad = (v.ciudad || v.direccion || 'Ruta').trim();
-                const key = `${nombre.toLowerCase()}__${ciudad.toLowerCase()}`;
+                const key = grupo.key;
 
                 if (!clientesMap[key]) {
                     clientesMap[key] = {
                         key,
                         nombre,
+                        variantes: grupo.variantes,
                         ciudad,
                         totalComprado: 0,
                         totalUnidades: 0,
@@ -1342,7 +1412,7 @@
             if (busquedaCliente.trim()) {
                 const q = busquedaCliente.toLowerCase();
                 listaClientes = listaClientes.filter(c =>
-                    c.nombre.toLowerCase().includes(q) || c.ciudad.toLowerCase().includes(q)
+                    c.nombre.toLowerCase().includes(q) || c.ciudad.toLowerCase().includes(q) || (c.variantes || []).some(x => normTxt(x).includes(normTxt(q)))
                 );
             }
 
@@ -3401,6 +3471,31 @@
                                         </div>
                                     </div>
                                     <div className="p-3 space-y-3">
+                                        {r.clientes.length > 0 && (
+                                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50">
+                                                <div className="px-3 py-2 text-xs font-black uppercase text-emerald-900 flex justify-between">
+                                                    <span>👥 Clientes de la ruta (agrupados por nombre similar)</span>
+                                                    <span>{r.clientes.length}</span>
+                                                </div>
+                                                <div className="max-h-[260px] overflow-y-auto custom-scrollbar divide-y divide-emerald-100">
+                                                    {r.clientes.map((c, i) => (
+                                                        <div key={c.key} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <span className="block text-xs font-black text-slate-900 truncate">{i + 1}. {c.nombre} <span className="text-slate-400 font-bold">• {c.ciudad}</span></span>
+                                                                {c.variantes.length > 1 && (
+                                                                    <span className="block text-[10px] font-bold text-slate-400 truncate">🔗 {c.variantes.filter(x => x !== c.nombre).join(', ')}</span>
+                                                                )}
+                                                                <span className="block text-[10px] font-bold text-slate-500">{c.compras} compras • prom. ${c.promedio.toFixed(2)} • última {c.ultimaFecha}</span>
+                                                            </div>
+                                                            <div className="text-right shrink-0">
+                                                                <span className="block text-sm font-black text-emerald-800">${c.monto.toFixed(2)}</span>
+                                                                <span className="block text-[10px] font-black text-slate-500">{c.unidades} u.</span>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                         {r.dias.length === 0 ? (
                                             <div className="text-center py-4 text-slate-400 font-bold text-xs">Sin notas registradas en esta ruta.</div>
                                         ) : r.dias.map(d => (
@@ -3662,6 +3757,11 @@
                                             <div className="flex items-start justify-between gap-2">
                                                 <div>
                                                     <h3 className="text-lg font-black text-slate-900">{cli.nombre}</h3>
+                                                    {(cli.variantes || []).length > 1 && (
+                                                        <span className="block text-[10px] font-bold text-slate-400" title="Registros agrupados por similitud">
+                                                            🔗 También registrado como: {cli.variantes.filter(x => x !== cli.nombre).join(', ')}
+                                                        </span>
+                                                    )}
                                                     <span className="inline-block px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black mt-0.5">
                                                         📍 {cli.ciudad}
                                                     </span>
