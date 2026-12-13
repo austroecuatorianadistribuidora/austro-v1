@@ -2547,7 +2547,7 @@
         const [fechaCajaDia, setFechaCajaDia] = useState(today);
         const [mesCaja, setMesCaja] = useState(today.substring(0, 7));
         const [mostrarTotalPorFechas, setMostrarTotalPorFechas] = useState(false);
-        const [fechaUtilidadDesde, setFechaUtilidadDesde] = useState(() => obtenerSemanaDeFecha(today).inicio);
+        const [fechaUtilidadDesde, setFechaUtilidadDesde] = useState(today);
         const [fechaUtilidadHasta, setFechaUtilidadHasta] = useState(today);
         const [mostrarGastosPorFechas, setMostrarGastosPorFechas] = useState(false);
         const [fechaGastoDesde, setFechaGastoDesde] = useState('');
@@ -4142,163 +4142,46 @@
                     )}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 4: VENTA Y UTILIDAD REAL (DÍA INDIVIDUAL Y TOTAL POR FECHAS SI SE SOLICITA ÚNICAMENTE)
+                        PESTAÑA 4: VENTA Y UTILIDAD REAL (POR DEFECTO HOY, CON RANGO DESDE - HASTA PARA CONSULTAR MÁS DE 1 DÍA)
                         Fórmula: Utilidad de Venta - Gastos - Devoluciones = Utilidad Real
                     ═══════════════════════════════════════════════════════════════════════════ */}
-                    {activeTab === 'caja' && (
+                    {activeTab === 'caja' && (() => {
+                        const datosPeriodo = calculosCajaYUtilidad.porFechas;
+                        const esUnSoloDia = Boolean(fechaUtilidadDesde && fechaUtilidadHasta && fechaUtilidadDesde === fechaUtilidadHasta);
+                        const etiquetaPeriodo = esUnSoloDia
+                            ? `del Día (${fechaUtilidadDesde})`
+                            : `del ${fechaUtilidadDesde || 'Inicio'} al ${fechaUtilidadHasta || today}`;
+                        return (
                         <div className="max-w-5xl mx-auto space-y-5 fade-in">
-                            {/* ── SECCIÓN 1 (PRINCIPAL): DÍA INDIVIDUAL ── */}
                             <div className="bg-white rounded-3xl border-2 border-emerald-600/40 shadow-xl overflow-hidden">
-                                <div className="bg-[#075E54] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                                    <div>
-                                        <span className="text-[11px] font-black uppercase text-[#25D366] block">
-                                            📊 LIQUIDACIÓN DEL DÍA INDIVIDUAL
-                                        </span>
-                                        <h2 className="text-xl sm:text-2xl font-black">
-                                            Venta, Gastos, Devoluciones y Utilidad Real del Día ({fechaCajaDia})
-                                        </h2>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <div className="flex items-center gap-2 bg-white/15 px-3 py-1.5 rounded-xl border border-white/25">
-                                            <span className="text-xs font-black uppercase text-emerald-100">Día:</span>
-                                            <input
-                                                type="date"
-                                                value={fechaCajaDia}
-                                                onChange={(e) => setFechaCajaDia(e.target.value)}
-                                                className="px-3 py-1 rounded-lg bg-white text-slate-900 font-black text-sm outline-none"
-                                            />
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => setMostrarTotalPorFechas(prev => !prev)}
-                                            className={`px-4 py-2.5 rounded-xl font-black text-xs uppercase shadow transition-all ${
-                                                mostrarTotalPorFechas
-                                                    ? 'bg-amber-400 text-slate-950'
-                                                    : 'bg-white/15 hover:bg-white/25 text-white border border-white/25'
-                                            }`}
-                                        >
-                                            📅 {mostrarTotalPorFechas ? 'Ocultar Total por Fechas' : 'Solicitar Total por Fechas'}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="p-5 space-y-4">
-                                    {/* Fila superior: Cuánto Vendí, Venta Total, Utilidad de Venta */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        {/* 1. Cuánto Vendí en el Día */}
-                                        <div className="p-4 rounded-2xl bg-sky-50 border-2 border-sky-300 text-center">
-                                            <span className="text-xs font-black uppercase text-sky-900 block">
-                                                1. ¿CUÁNTO VENDÍ EN EL DÍA?
-                                            </span>
-                                            <span className="text-4xl font-black text-slate-900 block mt-1 leading-none">
-                                                {calculosCajaYUtilidad.diario.unidadesVendidas} <span className="text-lg">u.</span>
-                                            </span>
-                                            <div className="grid grid-cols-3 gap-1 mt-2.5 pt-2 border-t border-sky-200 text-xs font-black text-slate-700">
-                                                <div>🥛 165g: {calculosCajaYUtilidad.diario.porProd.p1}</div>
-                                                <div>🥤 340g: {calculosCajaYUtilidad.diario.porProd.p2}</div>
-                                                <div>🍶 1/2L: {calculosCajaYUtilidad.diario.porProd.p3}</div>
-                                            </div>
-                                        </div>
-
-                                        {/* 2. Venta Total del Día ($) */}
-                                        <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-center">
-                                            <span className="text-xs font-black uppercase text-emerald-900 block">
-                                                2. VENTA TOTAL DEL DÍA ($)
-                                            </span>
-                                            <span className="text-4xl font-black text-emerald-700 block mt-1 leading-none">
-                                                ${calculosCajaYUtilidad.diario.ventaTotal.toFixed(2)}
-                                            </span>
-                                            <span className="text-xs font-bold text-slate-600 block mt-2.5 pt-2 border-t border-emerald-200">
-                                                Costo Producto: -${calculosCajaYUtilidad.diario.costoMercaderiaVendida.toFixed(2)}
-                                            </span>
-                                        </div>
-
-                                        {/* 3. Utilidad de la Venta (Antes de Gastos y Devoluciones) */}
-                                        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-center">
-                                            <span className="text-xs font-black uppercase text-amber-900 block">
-                                                3. UTILIDAD DE VENTA DEL DÍA
-                                            </span>
-                                            <span className="text-4xl font-black text-amber-700 block mt-1 leading-none">
-                                                +${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(2)}
-                                            </span>
-                                            <span className="text-xs font-bold text-slate-600 block mt-2.5 pt-2 border-t border-amber-200">
-                                                Venta (${calculosCajaYUtilidad.diario.ventaTotal.toFixed(2)}) - Costo (${calculosCajaYUtilidad.diario.costoMercaderiaVendida.toFixed(2)})
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Fila intermedia: (-) Gasto Total del Día y (-) Devoluciones del Día al Costo de Compra */}
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 flex items-center justify-between">
-                                            <div>
-                                                <span className="text-xs font-black uppercase text-rose-900 block">
-                                                    💸 (-) GASTO TOTAL DEL DÍA ({fechaCajaDia})
-                                                </span>
-                                                <span className="text-[11px] font-bold text-slate-600">
-                                                    {calculosCajaYUtilidad.diario.gastosLista.length} gasto(s) registrado(s) hoy
-                                                </span>
-                                            </div>
-                                            <span className="text-2xl sm:text-3xl font-black text-rose-700">
-                                                -${calculosCajaYUtilidad.diario.totalGastosManuales.toFixed(2)}
-                                            </span>
-                                        </div>
-
-                                        <div className="p-4 rounded-2xl bg-orange-50 border-2 border-orange-300 flex items-center justify-between">
-                                            <div>
-                                                <span className="text-xs font-black uppercase text-orange-900 block">
-                                                    🔄 (-) DEVOLUCIONES DEL DÍA (AL COSTO DE COMPRA)
-                                                </span>
-                                                <span className="text-[11px] font-bold text-slate-600">
-                                                    {calculosCajaYUtilidad.diario.unidadesDevueltas} u. devueltas hoy (Valoradas a $0.31 / $0.70 / $0.89)
-                                                </span>
-                                            </div>
-                                            <span className="text-2xl sm:text-3xl font-black text-orange-700">
-                                                -${calculosCajaYUtilidad.diario.totalDevoluciones.toFixed(2)}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Barra Gigante de GANANCIA / UTILIDAD REAL FINAL DEL DÍA (Utilidad Venta - Gastos - Devoluciones al Costo) */}
-                                    <div className="bg-slate-900 text-white p-5 rounded-3xl shadow-xl flex flex-wrap items-center justify-between gap-4">
+                                <div className="bg-[#075E54] text-white p-4 sm:p-5 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
-                                            <span className="text-xs font-black uppercase text-[#25D366] block">
-                                                ✅ (=) GANANCIA / UTILIDAD REAL FINAL DEL DÍA ({fechaCajaDia})
+                                            <span className="text-[11px] font-black uppercase text-[#25D366] block">
+                                                {esUnSoloDia ? '📊 LIQUIDACIÓN DEL DÍA' : '📅 CONSULTA POR RANGO DE FECHAS'}
                                             </span>
-                                            <p className="text-xs sm:text-sm font-bold text-slate-300 mt-1">
-                                                Utilidad Venta (<strong>+${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(2)}</strong>)
-                                                {' '}- Gasto Total del Día (<strong>-${calculosCajaYUtilidad.diario.totalGastosManuales.toFixed(2)}</strong>)
-                                                {' '}- Devoluciones al Costo (<strong>-${calculosCajaYUtilidad.diario.totalDevoluciones.toFixed(2)}</strong>)
-                                            </p>
-                                        </div>
-                                        <div className="text-right">
-                                            <span className={`text-4xl sm:text-5xl font-black leading-none ${
-                                                calculosCajaYUtilidad.diario.utilidadNetaReal >= 0 ? 'text-[#25D366]' : 'text-rose-400'
-                                            }`}>
-                                                ${calculosCajaYUtilidad.diario.utilidadNetaReal.toFixed(2)}
-                                            </span>
-                                            <span className="block text-xs font-bold text-amber-300 mt-1">
-                                                Efectivo Neto del Día (Venta - Gastos - Dev. al Costo): ${calculosCajaYUtilidad.diario.efectivoCaja.toFixed(2)}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* ── SECCIÓN 2 (SOLO SI SE SOLICITA): TOTAL POR RANGO DE FECHAS ── */}
-                            {mostrarTotalPorFechas && (
-                                <div className="bg-white rounded-3xl border-2 border-indigo-600/40 shadow-xl overflow-hidden fade-in">
-                                    <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                                        <div>
-                                            <span className="text-[11px] font-black uppercase text-amber-300 block">
-                                                📅 CONSULTA SOLICITADA POR RANGO DE FECHAS
-                                            </span>
-                                            <h3 className="text-xl font-black">
-                                                Total por Fechas ({fechaUtilidadDesde || 'Inicio'} al {fechaUtilidadHasta || 'Hoy'})
-                                            </h3>
+                                            <h2 className="text-lg sm:text-2xl font-black leading-snug">
+                                                Venta, Gastos, Devoluciones y Utilidad Real {etiquetaPeriodo}
+                                            </h2>
                                         </div>
 
-                                        {/* Botones rápidos de fechas */}
+                                        {/* Atajos rápidos de consulta */}
                                         <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setFechaUtilidadDesde(today);
+                                                    setFechaUtilidadHasta(today);
+                                                    setFechaCajaDia(today);
+                                                }}
+                                                className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase transition-all ${
+                                                    fechaUtilidadDesde === today && fechaUtilidadHasta === today
+                                                        ? 'bg-[#25D366] text-[#075E54] shadow'
+                                                        : 'bg-white/15 hover:bg-white/25 text-white'
+                                                }`}
+                                            >
+                                                Hoy
+                                            </button>
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -4322,117 +4205,154 @@
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => {
-                                                    setFechaUtilidadDesde('');
-                                                    setFechaUtilidadHasta(today);
-                                                }}
-                                                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black uppercase"
-                                            >
-                                                Todo Hasta Hoy
-                                            </button>
-                                            <button
-                                                type="button"
                                                 onClick={exportarCajaExcel}
-                                                className="px-3.5 py-1.5 rounded-xl bg-[#25D366] text-[#075E54] text-xs font-black uppercase shadow"
+                                                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase shadow"
                                             >
                                                 📥 Excel
                                             </button>
                                         </div>
                                     </div>
 
-                                    <div className="p-5 space-y-4">
-                                        {/* Selectores Desde / Hasta */}
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                                            <div>
-                                                <label className="text-xs font-black uppercase text-slate-600 block mb-1">Fecha Desde:</label>
-                                                <input
-                                                    type="date"
-                                                    value={fechaUtilidadDesde}
-                                                    onChange={(e) => setFechaUtilidadDesde(e.target.value)}
-                                                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 font-black text-sm outline-none focus:border-indigo-600"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="text-xs font-black uppercase text-slate-600 block mb-1">Fecha Hasta:</label>
-                                                <input
-                                                    type="date"
-                                                    value={fechaUtilidadHasta}
-                                                    onChange={(e) => setFechaUtilidadHasta(e.target.value)}
-                                                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 font-black text-sm outline-none focus:border-indigo-600"
-                                                />
+                                    {/* Selectores Desde / Hasta siempre visibles (por defecto solo hoy) */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-white/10 p-3 rounded-2xl border border-white/20">
+                                        <div className="flex items-center gap-2">
+                                            <label className="text-xs font-black uppercase text-emerald-100 w-14 shrink-0">Desde:</label>
+                                            <input
+                                                type="date"
+                                                value={fechaUtilidadDesde}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setFechaUtilidadDesde(v);
+                                                    if (v && fechaUtilidadHasta && v > fechaUtilidadHasta) {
+                                                        setFechaUtilidadHasta(v);
+                                                    }
+                                                    if (v) setFechaCajaDia(v);
+                                                }}
+                                                className="flex-1 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-black text-sm outline-none"
+                                            />
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <label className="text-xs font-black uppercase text-emerald-100 w-14 shrink-0">Hasta:</label>
+                                            <input
+                                                type="date"
+                                                value={fechaUtilidadHasta}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setFechaUtilidadHasta(v);
+                                                    if (v && fechaUtilidadDesde && v < fechaUtilidadDesde) {
+                                                        setFechaUtilidadDesde(v);
+                                                    }
+                                                }}
+                                                className="flex-1 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-black text-sm outline-none"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="p-5 space-y-4">
+                                    {/* Fila superior: Cuánto Vendí, Venta Total, Utilidad de Venta */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        {/* 1. Cuánto Vendí */}
+                                        <div className="p-4 rounded-2xl bg-sky-50 border-2 border-sky-300 text-center">
+                                            <span className="text-xs font-black uppercase text-sky-900 block">
+                                                1. ¿CUÁNTO VENDÍ {esUnSoloDia ? 'EN EL DÍA' : 'EN EL RANGO'}?
+                                            </span>
+                                            <span className="text-4xl font-black text-slate-900 block mt-1 leading-none">
+                                                {datosPeriodo.unidadesVendidas} <span className="text-lg">u.</span>
+                                            </span>
+                                            <div className="grid grid-cols-3 gap-1 mt-2.5 pt-2 border-t border-sky-200 text-xs font-black text-slate-700">
+                                                <div>🥛 165g: {datosPeriodo.porProd.p1}</div>
+                                                <div>🥤 340g: {datosPeriodo.porProd.p2}</div>
+                                                <div>🍶 1/2L: {datosPeriodo.porProd.p3}</div>
                                             </div>
                                         </div>
 
-                                        {/* Resumen Completo del Rango de Fechas Solicitado */}
-                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                                            <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                                                <span className="text-[10px] font-black uppercase text-sky-900 block">Unidades Vendidas</span>
-                                                <span className="text-2xl font-black text-slate-900 block mt-0.5">
-                                                    {calculosCajaYUtilidad.porFechas.unidadesVendidas} u.
-                                                </span>
-                                                <span className="text-[10px] font-bold text-slate-500">
-                                                    🥛{calculosCajaYUtilidad.porFechas.porProd.p1} | 🥤{calculosCajaYUtilidad.porFechas.porProd.p2} | 🍶{calculosCajaYUtilidad.porFechas.porProd.p3}
-                                                </span>
-                                            </div>
-
-                                            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300">
-                                                <span className="text-[10px] font-black uppercase text-emerald-900 block">Venta Total Fechas</span>
-                                                <span className="text-2xl font-black text-emerald-700 block mt-0.5">
-                                                    ${calculosCajaYUtilidad.porFechas.ventaTotal.toFixed(2)}
-                                                </span>
-                                                <span className="text-[10px] font-bold text-slate-500">
-                                                    Costo: -${calculosCajaYUtilidad.porFechas.costoMercaderiaVendida.toFixed(2)}
-                                                </span>
-                                            </div>
-
-                                            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300">
-                                                <span className="text-[10px] font-black uppercase text-amber-900 block">Utilidad de Venta</span>
-                                                <span className="text-2xl font-black text-amber-700 block mt-0.5">
-                                                    +${calculosCajaYUtilidad.porFechas.utilidadBrutaVenta.toFixed(2)}
-                                                </span>
-                                            </div>
-
-                                            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300">
-                                                <span className="text-[10px] font-black uppercase text-rose-900 block">(-) Gasto Total Fechas</span>
-                                                <span className="text-2xl font-black text-rose-700 block mt-0.5">
-                                                    -${calculosCajaYUtilidad.porFechas.totalGastosManuales.toFixed(2)}
-                                                </span>
-                                            </div>
-
-                                            <div className="p-3.5 rounded-2xl bg-orange-50 border border-orange-300">
-                                                <span className="text-[10px] font-black uppercase text-orange-900 block">(-) Devoluciones Fechas</span>
-                                                <span className="text-2xl font-black text-orange-700 block mt-0.5">
-                                                    -${calculosCajaYUtilidad.porFechas.totalDevoluciones.toFixed(2)}
-                                                </span>
-                                                <span className="text-[10px] font-bold text-slate-500">
-                                                    {calculosCajaYUtilidad.porFechas.unidadesDevueltas} u. devueltas
-                                                </span>
-                                            </div>
+                                        {/* 2. Venta Total ($) */}
+                                        <div className="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-center">
+                                            <span className="text-xs font-black uppercase text-emerald-900 block">
+                                                2. VENTA TOTAL {esUnSoloDia ? 'DEL DÍA' : 'DEL RANGO'} ($)
+                                            </span>
+                                            <span className="text-4xl font-black text-emerald-700 block mt-1 leading-none">
+                                                ${datosPeriodo.ventaTotal.toFixed(2)}
+                                            </span>
+                                            <span className="text-xs font-bold text-slate-600 block mt-2.5 pt-2 border-t border-emerald-200">
+                                                Costo Producto: -${datosPeriodo.costoMercaderiaVendida.toFixed(2)}
+                                            </span>
                                         </div>
 
-                                        {/* Barra Totalizadora de Utilidad Real en el Rango de Fechas */}
-                                        <div className="bg-indigo-950 text-white p-5 rounded-3xl flex flex-wrap items-center justify-between gap-4">
+                                        {/* 3. Utilidad de la Venta (Antes de Gastos y Devoluciones) */}
+                                        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-center">
+                                            <span className="text-xs font-black uppercase text-amber-900 block">
+                                                3. UTILIDAD DE VENTA {esUnSoloDia ? 'DEL DÍA' : 'DEL RANGO'}
+                                            </span>
+                                            <span className="text-4xl font-black text-amber-700 block mt-1 leading-none">
+                                                +${datosPeriodo.utilidadBrutaVenta.toFixed(2)}
+                                            </span>
+                                            <span className="text-xs font-bold text-slate-600 block mt-2.5 pt-2 border-t border-amber-200">
+                                                Venta (${datosPeriodo.ventaTotal.toFixed(2)}) - Costo (${datosPeriodo.costoMercaderiaVendida.toFixed(2)})
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* Fila intermedia: (-) Gasto Total y (-) Devoluciones al Costo de Compra */}
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 flex items-center justify-between gap-2">
                                             <div>
-                                                <span className="text-xs font-black uppercase text-amber-300 block">
-                                                    (=) UTILIDAD REAL EN LAS FECHAS SELECCIONADAS
+                                                <span className="text-xs font-black uppercase text-rose-900 block">
+                                                    💸 (-) GASTO TOTAL {etiquetaPeriodo.toUpperCase()}
                                                 </span>
-                                                <p className="text-xs font-bold text-indigo-200 mt-1">
-                                                    Utilidad Venta (+${calculosCajaYUtilidad.porFechas.utilidadBrutaVenta.toFixed(2)})
-                                                    {' '}- Gastos (-${calculosCajaYUtilidad.porFechas.totalGastosManuales.toFixed(2)})
-                                                    {' '}- Devoluciones (-${calculosCajaYUtilidad.porFechas.totalDevoluciones.toFixed(2)})
-                                                </p>
+                                                <span className="text-[11px] font-bold text-slate-600">
+                                                    {datosPeriodo.gastosLista.length} gasto(s) registrado(s)
+                                                </span>
                                             </div>
-                                            <span className={`text-3xl sm:text-4xl font-black ${
-                                                calculosCajaYUtilidad.porFechas.utilidadNetaReal >= 0 ? 'text-[#25D366]' : 'text-rose-400'
+                                            <span className="text-2xl sm:text-3xl font-black text-rose-700 shrink-0">
+                                                -${datosPeriodo.totalGastosManuales.toFixed(2)}
+                                            </span>
+                                        </div>
+
+                                        <div className="p-4 rounded-2xl bg-orange-50 border-2 border-orange-300 flex items-center justify-between gap-2">
+                                            <div>
+                                                <span className="text-xs font-black uppercase text-orange-900 block">
+                                                    🔄 (-) DEVOLUCIONES (AL COSTO DE COMPRA)
+                                                </span>
+                                                <span className="text-[11px] font-bold text-slate-600">
+                                                    {datosPeriodo.unidadesDevueltas} u. devueltas (Valoradas a $0.31 / $0.70 / $0.89)
+                                                </span>
+                                            </div>
+                                            <span className="text-2xl sm:text-3xl font-black text-orange-700 shrink-0">
+                                                -${datosPeriodo.totalDevoluciones.toFixed(2)}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* Barra Gigante de GANANCIA / UTILIDAD REAL FINAL */}
+                                    <div className="bg-slate-900 text-white p-5 rounded-3xl shadow-xl flex flex-wrap items-center justify-between gap-4">
+                                        <div>
+                                            <span className="text-xs font-black uppercase text-[#25D366] block">
+                                                ✅ (=) GANANCIA / UTILIDAD REAL FINAL {etiquetaPeriodo.toUpperCase()}
+                                            </span>
+                                            <p className="text-xs sm:text-sm font-bold text-slate-300 mt-1">
+                                                Utilidad Venta (<strong>+${datosPeriodo.utilidadBrutaVenta.toFixed(2)}</strong>)
+                                                {' '}- Gastos (<strong>-${datosPeriodo.totalGastosManuales.toFixed(2)}</strong>)
+                                                {' '}- Devoluciones al Costo (<strong>-${datosPeriodo.totalDevoluciones.toFixed(2)}</strong>)
+                                            </p>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className={`text-4xl sm:text-5xl font-black leading-none ${
+                                                datosPeriodo.utilidadNetaReal >= 0 ? 'text-[#25D366]' : 'text-rose-400'
                                             }`}>
-                                                ${calculosCajaYUtilidad.porFechas.utilidadNetaReal.toFixed(2)}
+                                                ${datosPeriodo.utilidadNetaReal.toFixed(2)}
+                                            </span>
+                                            <span className="block text-xs font-bold text-amber-300 mt-1">
+                                                Efectivo Neto (Venta - Gastos - Dev. al Costo): ${datosPeriodo.efectivoCaja.toFixed(2)}
                                             </span>
                                         </div>
                                     </div>
                                 </div>
-                            )}
+                            </div>
                         </div>
-                    )}
+                        );
+                    })()}
                     </main>
                 </div>
 
