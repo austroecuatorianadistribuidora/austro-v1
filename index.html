@@ -154,21 +154,26 @@
         return null;
     };
 
-    // ── RUTA ÚNICA: ANDRÉS CÁRDENAS (CRONOGRAMA SEMANAL OFICIAL ACTUALIZADO) ──
+    // ── RUTA ÚNICA: ANDRÉS CÁRDENAS (HOJA DE RUTA OFICIAL DESDE LUNES 7 DE DICIEMBRE) ──
+    const FECHA_INICIO_HOJA_RUTA = '2026-12-07';
     const RUTAS_OFICIALES = [
         {
             id: 'lunes_alausi',
             dia: 'Lunes',
             diaSemana: 'Lunes',
-            nombre: 'Alausí, Zhud, Javín, Suscal, Chunchi',
-            zona: 'Lunes: Alausí, Zhud, Javín, Suscal, Chunchi',
-            pueblos: ['Alausí', 'Zhud', 'Javín', 'Suscal', 'Chunchi'],
+            fechaInicio: '2026-12-07',
+            etiquetaInicio: 'Desde Lunes 7 dic',
+            nombre: 'Alausí, Javín, Zhud, Suscal, Chunchi',
+            zona: 'Lunes: Alausí, Javín, Zhud, Suscal, Chunchi',
+            pueblos: ['Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi'],
             badgeColor: 'bg-blue-100 text-blue-900 border-blue-300'
         },
         {
             id: 'martes_canar',
             dia: 'Martes',
             diaSemana: 'Martes',
+            fechaInicio: '2026-12-08',
+            etiquetaInicio: 'Desde Martes 8 dic',
             nombre: 'Cañar, Tambo',
             zona: 'Martes: Cañar, Tambo',
             pueblos: ['Cañar', 'El Tambo'],
@@ -178,24 +183,30 @@
             id: 'miercoles_oriente1',
             dia: 'Miércoles',
             diaSemana: 'Miércoles',
-            nombre: 'Gualaquiza, Limón, San Juan Bosco',
-            zona: 'Miércoles: Gualaquiza, Limón, San Juan Bosco',
-            pueblos: ['Gualaquiza', 'Limón', 'San Juan Bosco'],
+            fechaInicio: '2026-12-09',
+            etiquetaInicio: 'Desde Miércoles 9 dic',
+            nombre: 'San Juan Bosco, Gualaquiza, Limón',
+            zona: 'Miércoles: San Juan Bosco, Gualaquiza, Limón',
+            pueblos: ['San Juan Bosco', 'Gualaquiza', 'Limón'],
             badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300'
         },
         {
             id: 'jueves_oriente2',
             dia: 'Jueves',
             diaSemana: 'Jueves',
-            nombre: 'Méndez, Logroño, Huambi, Bella Unión',
-            zona: 'Jueves: Méndez, Logroño, Huambi, Bella Unión',
-            pueblos: ['Méndez', 'Logroño', 'Huambi', 'Bella Unión'],
+            fechaInicio: '2026-12-10',
+            etiquetaInicio: 'Desde Jueves 10 dic',
+            nombre: 'Méndez, Patuca, Logroño, Huambi',
+            zona: 'Jueves: Méndez, Patuca, Logroño, Huambi',
+            pueblos: ['Méndez', 'Patuca', 'Logroño', 'Huambi'],
             badgeColor: 'bg-teal-100 text-teal-900 border-teal-300'
         },
         {
             id: 'viernes_sabado_libre',
             dia: 'Viernes y Sábado',
             diaSemana: 'Viernes y Sábado',
+            fechaInicio: '2026-12-11',
+            etiquetaInicio: 'Libre',
             nombre: 'Libre',
             zona: 'Viernes y Sábado: Libre',
             pueblos: ['Cuenca', 'Ruta Libre'],
@@ -205,19 +216,21 @@
             id: 'domingo_yunguilla',
             dia: 'Domingo',
             diaSemana: 'Domingo',
-            nombre: 'Yunguilla, La Unión, Santa Isabel, Girón',
-            zona: 'Domingo: Yunguilla, La Unión, Santa Isabel, Girón',
-            pueblos: ['Yunguilla', 'La Unión', 'Santa Isabel', 'Girón'],
+            fechaInicio: '2026-12-13',
+            etiquetaInicio: 'Desde Domingo 13 dic',
+            nombre: 'Girón, Yunguilla',
+            zona: 'Domingo: Girón, Yunguilla',
+            pueblos: ['Girón', 'Yunguilla', 'La Unión', 'Santa Isabel'],
             badgeColor: 'bg-amber-100 text-amber-900 border-amber-300'
         }
     ];
 
     const TODOS_LOS_PUEBLOS = [
-        'Alausí', 'Zhud', 'Javín', 'Suscal', 'Chunchi',
+        'Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi',
         'Cañar', 'El Tambo',
-        'Gualaquiza', 'Limón', 'San Juan Bosco',
-        'Méndez', 'Logroño', 'Huambi', 'Bella Unión',
-        'Yunguilla', 'La Unión', 'Santa Isabel', 'Girón'
+        'San Juan Bosco', 'Gualaquiza', 'Limón',
+        'Méndez', 'Patuca', 'Logroño', 'Huambi',
+        'Girón', 'Yunguilla', 'La Unión', 'Santa Isabel'
     ];
 
     // ── AGRUPACIÓN INTELIGENTE DE CLIENTES CON NOMBRES SIMILARES ──
@@ -1236,14 +1249,29 @@
             };
         }, [ventasNotas, formNota.fecha, today]);
 
-        // ── HISTORIAL POR ZONA / RUTA (orden de ingreso por día) ──
-        const [filtroRutaHistorial, setFiltroRutaHistorial] = useState('todas');
-        const historialPorRuta = useMemo(() => {
-            const reales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme);
-            const ordenRutas = ['domingo_yunguilla', 'lunes_alausi', 'martes_canar', 'miercoles_oriente1', 'jueves_oriente2', 'viernes_sabado_libre'];
+        // ── HOJA DE RUTA OFICIAL (DESDE LUNES 7 DE DICIEMBRE DE 2026) ──
+        // Lunes: Alausí, Javín, Zhud, Suscal, Chunchi | Martes: Cañar, Tambo | Miércoles: San Juan Bosco, Gualaquiza, Limón
+        // Jueves: Méndez, Patuca, Logroño, Huambi | Domingo: Girón, Yunguilla (se llena automáticamente al registrar clientes)
+        const [filtroHojaRuta, setFiltroHojaRuta] = useState('todas');
+        const [busquedaHojaRuta, setBusquedaHojaRuta] = useState('');
+        const [vistaHojaRuta, setVistaHojaRuta] = useState('clientes'); // 'clientes' | 'fechas'
+        const hojaDeRutaData = useMemo(() => {
+            const realesDesde7Dic = (ventasNotas || []).filter(v => {
+                if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
+                const f = v.fecha || '';
+                return f >= FECHA_INICIO_HOJA_RUTA;
+            });
+            const ordenRutas = ['lunes_alausi', 'martes_canar', 'miercoles_oriente1', 'jueves_oriente2', 'domingo_yunguilla'];
+            const qBusq = normTxt(busquedaHojaRuta);
+
             return ordenRutas.map(rid => {
                 const ruta = RUTAS_OFICIALES.find(r => r.id === rid);
-                const notasRuta = reales.filter(v => obtenerRutaPorFecha(v.fecha || today).id === rid);
+                const fechaMinRuta = ruta?.fechaInicio || FECHA_INICIO_HOJA_RUTA;
+                const notasRuta = realesDesde7Dic.filter(v => {
+                    const f = v.fecha || '';
+                    return f >= fechaMinRuta && obtenerRutaPorFecha(f).id === rid;
+                });
+
                 const porFecha = {};
                 notasRuta.forEach(v => { const f = v.fecha || today; (porFecha[f] = porFecha[f] || []).push(v); });
                 const dias = Object.keys(porFecha).sort((a, b) => b.localeCompare(a)).map(f => {
@@ -1255,32 +1283,85 @@
                         totalUnidades: notas.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
                     };
                 });
-                // Estadística de clientes agrupados por similitud de nombre en esta ruta
+
+                // Clientes de la Hoja de Ruta en ORDEN EXACTO DE VISITA (ingreso #1 -> último)
                 const agrupar = crearAgrupadorClientes();
                 const cliMap = {};
+                const cliOrden = [];
                 ordenarPorIngreso(notasRuta).filter(v => !esConsumidorFinal(v.cliente)).forEach(v => {
                     const g = agrupar(v.cliente, rid);
-                    const c = cliMap[g.key] = cliMap[g.key] || { grupo: g, ciudades: new Set(), monto: 0, unidades: 0, compras: 0, ultimaFecha: '' };
+                    if (!cliMap[g.key]) {
+                        cliMap[g.key] = {
+                            grupo: g,
+                            ciudades: new Set(),
+                            monto: 0,
+                            unidades: 0,
+                            compras: 0,
+                            ultimaFecha: '',
+                            horaVisita: horaDeIngreso(v),
+                            ultimoPedido: { p1: 0, p2: 0, p3: 0, monto: 0 },
+                            unidadesPorProd: { p1: 0, p2: 0, p3: 0 }
+                        };
+                        cliOrden.push(g.key);
+                    }
+                    const c = cliMap[g.key];
                     if (v.ciudad) c.ciudades.add(v.ciudad);
                     c.monto += Number(v.totalMonto) || 0;
                     c.unidades += Number(v.totalUnidades) || 0;
                     c.compras += 1;
-                    if ((v.fecha || '') > c.ultimaFecha) c.ultimaFecha = v.fecha || '';
+                    const pedidoActual = { p1: 0, p2: 0, p3: 0, monto: Number(v.totalMonto) || 0 };
+                    (v.items || []).forEach(it => {
+                        const pid = normalizarIdProducto(it);
+                        if (pid) {
+                            const q = parseInt(it.q) || 0;
+                            c.unidadesPorProd[pid] += q;
+                            pedidoActual[pid] += q;
+                        }
+                    });
+                    if ((v.fecha || '') >= c.ultimaFecha) {
+                        c.ultimaFecha = v.fecha || '';
+                        c.ultimoPedido = pedidoActual;
+                    }
                 });
-                const clientes = Object.values(cliMap).map(c => ({
-                    key: c.grupo.key, nombre: c.grupo.nombre, variantes: c.grupo.variantes, ciudad: [...c.ciudades].join(', '),
-                    monto: parseFloat(c.monto.toFixed(2)), unidades: c.unidades, compras: c.compras, ultimaFecha: c.ultimaFecha,
-                    promedio: c.compras ? parseFloat((c.monto / c.compras).toFixed(2)) : 0
-                })).sort((a, b) => b.monto - a.monto);
+
+                let clientes = cliOrden.map((k, idx) => {
+                    const c = cliMap[k];
+                    return {
+                        ordenVisita: idx + 1,
+                        key: c.grupo.key,
+                        nombre: c.grupo.nombre,
+                        variantes: c.grupo.variantes,
+                        ciudad: [...c.ciudades].join(', ') || ruta.nombre,
+                        monto: parseFloat(c.monto.toFixed(2)),
+                        unidades: c.unidades,
+                        compras: c.compras,
+                        ultimaFecha: c.ultimaFecha,
+                        horaVisita: c.horaVisita,
+                        ultimoPedido: c.ultimoPedido,
+                        unidadesPorProd: c.unidadesPorProd,
+                        promedio: c.compras ? parseFloat((c.monto / c.compras).toFixed(2)) : 0
+                    };
+                });
+
+                if (qBusq) {
+                    clientes = clientes.filter(c =>
+                        normTxt(c.nombre).includes(qBusq) ||
+                        normTxt(c.ciudad).includes(qBusq) ||
+                        (c.variantes || []).some(vn => normTxt(vn).includes(qBusq))
+                    );
+                }
+
                 return {
                     ruta,
                     dias,
                     clientes,
+                    totalClientes: cliOrden.length,
                     totalNotas: notasRuta.length,
-                    totalMonto: parseFloat(notasRuta.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2))
+                    totalMonto: parseFloat(notasRuta.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2)),
+                    totalUnidades: notasRuta.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
                 };
             });
-        }, [ventasNotas, today]);
+        }, [ventasNotas, busquedaHojaRuta, today]);
 
         // ═══════════════════════════════════════════════════════════════════════════
         // CARGA DEL DÍA: FECHA, CIUDAD Y CUÁNTAS UNIDADES CARGO DE CADA ÍTEM AL INICIAR RUTA
@@ -2504,15 +2585,13 @@
             XLSX.writeFile(wb, `Caja_Utilidad_AndresCardenas_${today}.xlsx`);
         };
 
-        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (ORDEN SÚPER ÁGIL SOLICITADO) ──
+        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (5 PESTAÑAS ÁGILES) ──
         const tabs = [
             { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil',      badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: 'Venta + Devolución del cliente' },
             { id: 'cargaDia',     icon: 'truck',       label: '2. Carga y Ventas Hoy',      badge: resumenCargaVsVentaDia.totalCargado > 0 ? `${resumenCargaVsVentaDia.totalRestante} u.` : `${resumenTiempoRealAdjunto.totalUnidadesVendidas} u.`, desc: 'Carga, vendido y restante en vivo' },
             { id: 'gastos',       icon: 'receipt',     label: '3. Registrar Gastos',        desc: 'Fecha, descripción y monto' },
             { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad del Día', badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: 'Cuánto vendí, Venta Total y Utilidad' },
-            { id: 'compras',      icon: 'file-text',   label: '5. Facturas y Pagos',        badge: `${docsCompra.length}`, desc: 'Rango de fechas + Suma total' },
-            { id: 'clientes',     icon: 'users',       label: '6. Clientes Semanal',        badge: `${historialClientesData.listaClientes.length}`, desc: 'Historial por semana' },
-            { id: 'historialRutas', icon: 'map',       label: '7. Historial por Ruta',      badge: `${historialPorRuta.reduce((a, r) => a + r.totalNotas, 0)}`, desc: 'Notas por zona y día con hora' }
+            { id: 'hojaRuta',     icon: 'map',         label: '5. Hoja de Ruta',            badge: `${hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)}`, desc: 'Lun-Jue y Dom desde 7 dic' }
         ];
 
         return (
@@ -3388,236 +3467,196 @@
                         </div>
                     )}
 
-                    {/* PESTAÑA 8: HISTORIAL POR ZONA / RUTA */}
-                    {activeTab === 'historialRutas' && (
-                        <div className="max-w-4xl mx-auto space-y-4 fade-in">
-                            <div className="bg-[#075E54] text-white rounded-3xl p-4 sm:p-5 shadow-xl">
-                                <h2 className="text-lg font-black uppercase">Historial por Zona / Ruta</h2>
-                                <p className="text-xs font-bold text-emerald-100">Notas ordenadas por orden de ingreso (primero → último) con hora</p>
-                                <div className="flex flex-wrap gap-1.5 mt-3">
-                                    <button type="button" onClick={() => setFiltroRutaHistorial('todas')} className={`px-3 py-1 rounded-lg text-[11px] font-black ${filtroRutaHistorial === 'todas' ? 'bg-white text-emerald-900' : 'bg-white/15 text-white'}`}>Todas</button>
-                                    {historialPorRuta.map(r => (
-                                        <button key={r.ruta.id} type="button" onClick={() => setFiltroRutaHistorial(r.ruta.id)} className={`px-3 py-1 rounded-lg text-[11px] font-black ${filtroRutaHistorial === r.ruta.id ? 'bg-white text-emerald-900' : 'bg-white/15 text-white'}`}>
-                                            {r.ruta.dia} ({r.totalNotas})
+                    {/* ═══════════════════════════════════════════════════════════════════════════
+                        PESTAÑA 5: HOJA DE RUTA OFICIAL (DESDE LUNES 7 DE DICIEMBRE DE 2026)
+                        Lunes: Alausí, Javín, Zhud, Suscal, Chunchi
+                        Martes: Cañar, Tambo
+                        Miércoles: San Juan Bosco, Gualaquiza, Limón
+                        Jueves: Méndez, Patuca, Logroño, Huambi
+                        Domingo: Girón, Yunguilla (se registra automáticamente en ruta)
+                    ═══════════════════════════════════════════════════════════════════════════ */}
+                    {activeTab === 'hojaRuta' && (
+                        <div className="max-w-5xl mx-auto space-y-4 fade-in">
+                            <div className="bg-[#075E54] text-white rounded-3xl p-4 sm:p-5 shadow-xl space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
+                                            🗺️ HOJA DE RUTA OFICIAL • DESDE LUNES 7 DE DICIEMBRE
+                                        </span>
+                                        <h2 className="text-lg sm:text-xl font-black uppercase">
+                                            Hoja de Ruta Semanal por Zona y Orden de Visita
+                                        </h2>
+                                        <p className="text-xs font-bold text-emerald-100 mt-0.5">
+                                            Solo considera registros correctos desde el Lunes 7 de diciembre en adelante.
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 bg-white/10 p-1 rounded-xl">
+                                        <button
+                                            type="button"
+                                            onClick={() => setVistaHojaRuta('clientes')}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${vistaHojaRuta === 'clientes' ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
+                                        >
+                                            📋 Clientes en Ruta
                                         </button>
-                                    ))}
+                                        <button
+                                            type="button"
+                                            onClick={() => setVistaHojaRuta('fechas')}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${vistaHojaRuta === 'fechas' ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
+                                        >
+                                            📅 Notas por Fecha
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
+                                    <div className="flex flex-wrap gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setFiltroHojaRuta('todas')}
+                                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === 'todas' ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                        >
+                                            Todas ({hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)})
+                                        </button>
+                                        {hojaDeRutaData.map(r => (
+                                            <button
+                                                key={r.ruta.id}
+                                                type="button"
+                                                onClick={() => setFiltroHojaRuta(r.ruta.id)}
+                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === r.ruta.id ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                            >
+                                                {r.ruta.dia} ({r.totalClientes})
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        placeholder="🔍 Buscar cliente o pueblo..."
+                                        value={busquedaHojaRuta}
+                                        onChange={(e) => setBusquedaHojaRuta(e.target.value)}
+                                        className="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none sm:w-56"
+                                    />
                                 </div>
                             </div>
 
-                            {historialPorRuta.filter(r => filtroRutaHistorial === 'todas' || r.ruta.id === filtroRutaHistorial).map(r => (
-                                <div key={r.ruta.id} className="bg-white rounded-3xl border border-slate-200 shadow-md overflow-hidden">
-                                    <div className={`p-3 sm:p-4 border-b flex items-center justify-between gap-2 ${r.ruta.badgeColor}`}>
+                            {hojaDeRutaData.filter(r => filtroHojaRuta === 'todas' || r.ruta.id === filtroHojaRuta).map(r => (
+                                <div key={r.ruta.id} className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
+                                    <div className={`p-3.5 sm:p-4 border-b flex flex-wrap items-center justify-between gap-2 ${r.ruta.badgeColor}`}>
                                         <div>
-                                            <span className="block text-sm font-black uppercase">{r.ruta.dia}</span>
-                                            <span className="block text-xs font-bold">{r.ruta.nombre}</span>
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-sm sm:text-base font-black uppercase">{r.ruta.dia}</span>
+                                                <span className="px-2 py-0.5 rounded-full bg-white/75 text-[10px] font-black uppercase">
+                                                    {r.ruta.etiquetaInicio}
+                                                </span>
+                                            </div>
+                                            <span className="block text-xs sm:text-sm font-black mt-0.5">📍 {r.ruta.nombre}</span>
                                         </div>
                                         <div className="text-right">
-                                            <span className="block text-base font-black">${r.totalMonto.toFixed(2)}</span>
-                                            <span className="block text-[11px] font-black">{r.totalNotas} notas</span>
+                                            <span className="block text-base sm:text-lg font-black">${r.totalMonto.toFixed(2)}</span>
+                                            <span className="block text-[11px] font-black">
+                                                {r.totalClientes} clientes • {r.totalNotas} notas • {r.totalUnidades} u.
+                                            </span>
                                         </div>
                                     </div>
-                                    <div className="p-3 space-y-3">
-                                        {r.clientes.length > 0 && (
-                                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50">
-                                                <div className="px-3 py-2 text-xs font-black uppercase text-emerald-900 flex justify-between">
-                                                    <span>👥 Clientes de la ruta (agrupados por nombre similar)</span>
-                                                    <span>{r.clientes.length}</span>
+
+                                    <div className="p-3.5 space-y-3">
+                                        {vistaHojaRuta === 'clientes' ? (
+                                            r.clientes.length === 0 ? (
+                                                <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
+                                                    {r.ruta.id === 'domingo_yunguilla'
+                                                        ? '📌 Los clientes de Domingo (Girón, Yunguilla) aparecerán aquí automáticamente en orden de visita conforme los registres en la ruta.'
+                                                        : 'Sin clientes registrados en esta ruta a partir de ' + r.ruta.fechaInicio + '.'}
                                                 </div>
-                                                <div className="max-h-[260px] overflow-y-auto custom-scrollbar divide-y divide-emerald-100">
-                                                    {r.clientes.map((c, i) => (
-                                                        <div key={c.key} className="px-3 py-1.5 flex items-center justify-between gap-2">
-                                                            <div className="min-w-0">
-                                                                <span className="block text-xs font-black text-slate-900 truncate">{i + 1}. {c.nombre} <span className="text-slate-400 font-bold">• {c.ciudad}</span></span>
-                                                                {c.variantes.length > 1 && (
-                                                                    <span className="block text-[10px] font-bold text-slate-400 truncate">🔗 {c.variantes.filter(x => x !== c.nombre).join(', ')}</span>
-                                                                )}
-                                                                <span className="block text-[10px] font-bold text-slate-500">{c.compras} compras • prom. ${c.promedio.toFixed(2)} • última {c.ultimaFecha}</span>
-                                                            </div>
-                                                            <div className="text-right shrink-0">
-                                                                <span className="block text-sm font-black text-emerald-800">${c.monto.toFixed(2)}</span>
-                                                                <span className="block text-[10px] font-black text-slate-500">{c.unidades} u.</span>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                        {r.dias.length === 0 ? (
-                                            <div className="text-center py-4 text-slate-400 font-bold text-xs">Sin notas registradas en esta ruta.</div>
-                                        ) : r.dias.map(d => (
-                                            <div key={d.fecha} className="rounded-2xl border border-slate-200">
-                                                <div className="px-3 py-2 bg-slate-100 flex justify-between text-xs font-black text-slate-700 rounded-t-2xl">
-                                                    <span>📅 {d.fecha}</span>
-                                                    <span>{d.notas.length} notas • {d.totalUnidades} u. • ${d.totalMonto.toFixed(2)}</span>
-                                                </div>
-                                                <div className="divide-y divide-slate-100">
-                                                    {d.notas.map((v, i) => (
-                                                        <div key={v.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                                                            <div className="min-w-0">
-                                                                <span className="text-sm font-black text-slate-900 block truncate">
-                                                                    <span className="inline-block mr-1 px-1.5 rounded bg-emerald-700 text-white text-[11px]">#{i + 1}</span>{v.cliente}
+                                            ) : (
+                                                <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 overflow-hidden">
+                                                    {r.clientes.map((c) => (
+                                                        <div key={c.key} className="p-3 bg-white hover:bg-emerald-50/40 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg bg-[#075E54] text-white text-[11px] font-black shrink-0">
+                                                                        #{c.ordenVisita}
+                                                                    </span>
+                                                                    <span className="text-sm font-black text-slate-900 truncate">{c.nombre}</span>
+                                                                </div>
+                                                                <span className="block text-[11px] font-bold text-slate-500 mt-0.5">
+                                                                    🕒 {c.horaVisita} • 📍 {c.ciudad} • {c.compras} {c.compras === 1 ? 'visita' : 'visitas'} • Última: {c.ultimaFecha}
                                                                 </span>
-                                                                <span className="text-[11px] font-bold text-slate-400 block">🕒 {horaDeIngreso(v)} • {v.ciudad || ''} • {v.numeroNota}</span>
+                                                                <div className="flex flex-wrap gap-1 mt-1">
+                                                                    {c.ultimoPedido.p1 > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-900">165g: {c.ultimoPedido.p1}</span>}
+                                                                    {c.ultimoPedido.p2 > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-black text-sky-900">340g: {c.ultimoPedido.p2}</span>}
+                                                                    {c.ultimoPedido.p3 > 0 && <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-black text-purple-900">1/2L: {c.ultimoPedido.p3}</span>}
+                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-black text-slate-700">
+                                                                        Prom: ${c.promedio.toFixed(2)}
+                                                                    </span>
+                                                                </div>
                                                             </div>
-                                                            <div className="text-right shrink-0">
-                                                                <span className="block text-sm font-black text-emerald-800">${Number(v.totalMonto || 0).toFixed(2)}</span>
-                                                                <span className="block text-[11px] font-black text-slate-500">{v.totalUnidades} u.</span>
+                                                            <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                                                                <div className="text-right">
+                                                                    <span className="block text-sm font-black text-emerald-800">${c.monto.toFixed(2)}</span>
+                                                                    <span className="block text-[10px] font-black text-slate-500">{c.unidades} u.</span>
+                                                                </div>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setEditandoVentaId(null);
+                                                                        setFormNota(prev => ({
+                                                                            ...prev,
+                                                                            cliente: c.nombre,
+                                                                            ciudad: r.ruta.nombre
+                                                                        }));
+                                                                        setActiveTab('notaVenta');
+                                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                                    }}
+                                                                    className="px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-xs active:scale-95"
+                                                                    title="Hacer Nota de Venta a este cliente"
+                                                                >
+                                                                    ⚡ Vender
+                                                                </button>
                                                             </div>
                                                         </div>
                                                     ))}
                                                 </div>
-                                            </div>
-                                        ))}
+                                            )
+                                        ) : (
+                                            r.dias.length === 0 ? (
+                                                <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
+                                                    Sin notas registradas en esta ruta a partir de {r.ruta.fechaInicio}.
+                                                </div>
+                                            ) : (
+                                                r.dias.map(d => (
+                                                    <div key={d.fecha} className="rounded-2xl border border-slate-200 overflow-hidden">
+                                                        <div className="px-3 py-2 bg-slate-100 flex justify-between text-xs font-black text-slate-700">
+                                                            <span>📅 {d.fecha}</span>
+                                                            <span>{d.notas.length} notas • {d.totalUnidades} u. • ${d.totalMonto.toFixed(2)}</span>
+                                                        </div>
+                                                        <div className="divide-y divide-slate-100">
+                                                            {d.notas.map((v, i) => (
+                                                                <div key={v.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                                                    <div className="min-w-0">
+                                                                        <span className="text-sm font-black text-slate-900 block truncate">
+                                                                            <span className="inline-block mr-1 px-1.5 rounded bg-emerald-700 text-white text-[11px]">#{i + 1}</span>{v.cliente}
+                                                                        </span>
+                                                                        <span className="text-[11px] font-bold text-slate-400 block">
+                                                                            🕒 {horaDeIngreso(v)} • {v.numeroNota} • {(v.items || []).filter(it => it.q > 0).map(it => `${it.q}x ${it.nombreCorto || it.peso}`).join(', ')}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-2 shrink-0">
+                                                                        <div className="text-right">
+                                                                            <span className="block text-sm font-black text-emerald-800">${Number(v.totalMonto || 0).toFixed(2)}</span>
+                                                                            <span className="block text-[10px] font-black text-slate-500">{v.totalUnidades} u.</span>
+                                                                        </div>
+                                                                        <button type="button" onClick={() => descargarPdfNotaVenta(v)} className="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-black">PDF</button>
+                                                                        <button type="button" onClick={() => editarVentaNota(v)} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-black">Editar</button>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            )
+                                        )}
                                     </div>
                                 </div>
                             ))}
-                        </div>
-                    )}
-
-                    {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 2: CLIENTES E HISTORIAL SEMANAL DE COMPRAS
-                    ═══════════════════════════════════════════════════════════════════════════ */}
-                    {activeTab === 'clientes' && (
-                        <div className="space-y-5 fade-in">
-                            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                                <div>
-                                    <span className="text-xs font-black uppercase text-[#075E54] block">
-                                        📋 REGISTRO SEMANAL AUTOMÁTICO DE CLIENTES
-                                    </span>
-                                    <h2 className="text-2xl font-black text-slate-900">
-                                        Historial de Compras por Cliente y Semana
-                                    </h2>
-                                    <p className="text-xs font-bold text-slate-500">
-                                        Cada cliente al que le haces una Nota de Venta se guarda automáticamente con su historial semanal.
-                                    </p>
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                                    <input
-                                        type="text"
-                                        placeholder="🔍 Buscar cliente o ciudad..."
-                                        value={busquedaCliente}
-                                        onChange={(e) => setBusquedaCliente(e.target.value)}
-                                        className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-300 font-bold text-sm outline-none focus:bg-white focus:border-[#075E54]"
-                                    />
-                                    <select
-                                        value={filtroSemanaCliente}
-                                        onChange={(e) => setFiltroSemanaCliente(e.target.value)}
-                                        className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-300 font-black text-xs uppercase outline-none"
-                                    >
-                                        <option value="todas">Todas las Semanas ({historialClientesData.listaSemanas.length})</option>
-                                        {historialClientesData.listaSemanas.map(s => (
-                                            <option key={s.clave} value={s.clave}>
-                                                {s.etiqueta} (${s.totalVenta.toFixed(2)})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            {/* Tarjetas de Resumen por Semana */}
-                            {historialClientesData.listaSemanas.length > 0 && (
-                                <div className="flex items-center gap-3 overflow-x-auto custom-scrollbar pb-1">
-                                    {historialClientesData.listaSemanas.map(sem => (
-                                        <button
-                                            key={sem.clave}
-                                            type="button"
-                                            onClick={() => setFiltroSemanaCliente(filtroSemanaCliente === sem.clave ? 'todas' : sem.clave)}
-                                            className={`p-3.5 rounded-2xl border-2 text-left shrink-0 transition-all ${
-                                                filtroSemanaCliente === sem.clave
-                                                    ? 'bg-[#075E54] text-white border-[#075E54] shadow-md'
-                                                    : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-400'
-                                            }`}
-                                        >
-                                            <span className="text-[10px] font-black uppercase block opacity-80">{sem.etiqueta}</span>
-                                            <span className="text-xl font-black block mt-0.5">${sem.totalVenta.toFixed(2)}</span>
-                                            <span className="text-[11px] font-bold opacity-80">{sem.notasCount} notas • {sem.totalUnidades} u.</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-
-                            {/* Listado de Clientes con su Historial Semanal */}
-                            {historialClientesData.listaClientes.length === 0 ? (
-                                <div className="bg-white p-10 rounded-3xl border border-slate-200 text-center text-slate-400 font-bold">
-                                    Aún no hay clientes registrados con notas de venta en este filtro.
-                                </div>
-                            ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {historialClientesData.listaClientes.map(cli => (
-                                        <div key={cli.key} className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div>
-                                                    <h3 className="text-lg font-black text-slate-900">{cli.nombre}</h3>
-                                                    {(cli.variantes || []).length > 1 && (
-                                                        <span className="block text-[10px] font-bold text-slate-400" title="Registros agrupados por similitud">
-                                                            🔗 También registrado como: {cli.variantes.filter(x => x !== cli.nombre).join(', ')}
-                                                        </span>
-                                                    )}
-                                                    <span className="inline-block px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black mt-0.5">
-                                                        📍 {cli.ciudad}
-                                                    </span>
-                                                </div>
-                                                <div className="text-right">
-                                                    <span className="text-2xl font-black text-emerald-700 block leading-none">
-                                                        ${cli.totalComprado.toFixed(2)}
-                                                    </span>
-                                                    <span className="text-xs font-bold text-slate-500">
-                                                        {cli.totalUnidades} u. en {cli.notasCount} compras
-                                                    </span>
-                                                </div>
-                                            </div>
-
-                                            {/* Unidades acumuladas por producto */}
-                                            <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200 text-center">
-                                                <div>
-                                                    <span className="text-[10px] font-black text-slate-500 block">🥛 Vaso 165g</span>
-                                                    <span className="text-sm font-black text-slate-900">{cli.unidadesPorProd.p1} u.</span>
-                                                </div>
-                                                <div>
-                                                    <span className="text-[10px] font-black text-slate-500 block">🥤 Vaso 340g</span>
-                                                    <span className="text-sm font-black text-slate-900">{cli.unidadesPorProd.p2} u.</span>
-                                                </div>
-                                                <div>
-                                                    <span className="text-[10px] font-black text-slate-500 block">🍶 Botella 1/2L</span>
-                                                    <span className="text-sm font-black text-slate-900">{cli.unidadesPorProd.p3} u.</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Historial por semana de este cliente */}
-                                            <div className="space-y-1">
-                                                <span className="text-[10px] font-black uppercase text-slate-400 block">Compras por Semana:</span>
-                                                <div className="max-h-32 overflow-y-auto custom-scrollbar space-y-1 pr-1">
-                                                    {Object.values(cli.semanas).sort((a, b) => b.inicio.localeCompare(a.inicio)).map(s => (
-                                                        <div key={s.clave} className="flex items-center justify-between text-xs bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-100 font-bold">
-                                                            <span className="text-slate-600">{s.etiqueta}</span>
-                                                            <span className="text-slate-900 font-black">{s.unidades} u. • ${s.monto.toFixed(2)}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-
-                                            <div className="pt-2 flex justify-end">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setFormNota(prev => ({
-                                                            ...prev,
-                                                            cliente: cli.nombre,
-                                                            ciudad: cli.ciudad
-                                                        }));
-                                                        setActiveTab('notaVenta');
-                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                    }}
-                                                    className="w-full py-2.5 rounded-xl bg-[#075E54] hover:bg-[#128C7E] text-white font-black text-xs uppercase tracking-wider shadow"
-                                                >
-                                                    ➕ Nueva Nota de Venta para {cli.nombre}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
                         </div>
                     )}
 
@@ -3755,471 +3794,6 @@
                                                 </div>
                                             </div>
                                         ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 5: FACTURAS DE COMPRA (CARGAR PDF Y COPIAR DATOS EXACTOS + REGISTRAR PAGOS)
-                    ═══════════════════════════════════════════════════════════════════════════ */}
-                    {activeTab === 'compras' && (
-                        <div className="space-y-5 fade-in">
-                            <div className="bg-white rounded-3xl border-2 border-indigo-600/30 shadow-xl overflow-hidden">
-                                <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white p-5 flex flex-wrap items-center justify-between gap-3">
-                                    <div>
-                                        <span className="text-xs font-black uppercase tracking-widest text-indigo-300 block">
-                                            📄 INGRESO ÁGIL DE FACTURAS DE COMPRA (RUTA ANDRÉS CÁRDENAS)
-                                        </span>
-                                        <h2 className="text-xl sm:text-2xl font-black">
-                                            Cargar PDF de Factura, Extraer Valores Exactos y Registrar Pagos
-                                        </h2>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={cargarPlantillaReferenciaPolaca}
-                                        className="px-4 py-2 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/50 border border-indigo-400 text-xs font-black uppercase"
-                                    >
-                                        ⚡ Cargar Cantidades Tipo (4080 / 1740 / 63)
-                                    </button>
-                                </div>
-
-                                <div className="p-5 space-y-4">
-                                    {/* Paso 1: Subir PDF de la Factura para copiar automáticamente sus datos y valores */}
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <label className="cursor-pointer p-4 rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-50/70 hover:bg-indigo-100/70 transition-all flex items-center gap-3">
-                                            <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 font-black text-xl">
-                                                PDF
-                                            </div>
-                                            <div className="flex-1">
-                                                <span className="text-sm font-black text-indigo-950 block">
-                                                    {leyendoPdf ? '⏳ Leyendo datos del PDF...' : (formFactura.nombreArchivo ? `✓ ${formFactura.nombreArchivo}` : '1. Subir Factura en PDF o Foto')}
-                                                </span>
-                                                <span className="text-xs font-bold text-indigo-700">
-                                                    Extrae automáticamente Nº de factura, fecha, cantidades y valores del PDF
-                                                </span>
-                                            </div>
-                                            <input type="file" accept=".pdf,image/*" onChange={manejarSubidaPdfFactura} className="hidden" />
-                                        </label>
-
-                                        {/* Opción adicional: Pegar texto copiado del PDF */}
-                                        <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex gap-2 items-center">
-                                            <input
-                                                type="text"
-                                                placeholder="O pega aquí el texto copiado del PDF de la factura..."
-                                                value={textoPegadoFactura}
-                                                onChange={(e) => setTextoPegadoFactura(e.target.value)}
-                                                className="flex-1 px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold outline-none"
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={aplicarTextoPegadoFactura}
-                                                className="px-3.5 py-2.5 rounded-xl bg-indigo-600 text-white font-black text-xs uppercase shrink-0"
-                                            >
-                                                Copiar Datos
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Datos principales de la factura */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                        <div>
-                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">Fecha de Factura:</label>
-                                            <input
-                                                type="date"
-                                                value={formFactura.fecha}
-                                                onChange={(e) => setFormFactura(prev => ({ ...prev, fecha: e.target.value }))}
-                                                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-300 font-black text-base"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">Número de Factura:</label>
-                                            <input
-                                                type="text"
-                                                placeholder="003-102-000005913"
-                                                value={formFactura.numFact}
-                                                onChange={(e) => setFormFactura(prev => ({ ...prev, numFact: e.target.value }))}
-                                                className="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-300 font-black text-base"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-black uppercase text-slate-600 block mb-1">Valor Total Exacto ($):</label>
-                                            <input
-                                                type="number"
-                                                step="0.01"
-                                                value={formFactura.monto || ''}
-                                                placeholder="0.00"
-                                                onChange={(e) => {
-                                                    const m = parseFloat(e.target.value) || 0;
-                                                    const sub = parseFloat((m / 1.15).toFixed(2));
-                                                    const iva = parseFloat((m - sub).toFixed(2));
-                                                    setFormFactura(prev => ({ ...prev, monto: m, subtotal: sub, iva15: iva }));
-                                                }}
-                                                className="w-full px-4 py-3 rounded-2xl bg-indigo-50 border-2 border-indigo-400 font-black text-xl text-indigo-900"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    {/* Cantidades y Valores de los 3 Productos en la Factura */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                        {formFactura.items.map(it => (
-                                            <div key={it.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                                                <div className="flex items-center justify-between">
-                                                    <span className="font-black text-sm text-slate-900">{it.nombreCorto}</span>
-                                                    <span className="text-xs font-bold text-slate-500">Costo: ${Number(it.costo).toFixed(2)}</span>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    <input
-                                                        type="number"
-                                                        inputMode="numeric"
-                                                        placeholder="Cantidad"
-                                                        value={it.q === 0 ? '' : it.q}
-                                                        onChange={(e) => cambiarCantidadItemFactura(it.id, e.target.value)}
-                                                        className="w-full px-3 py-2.5 rounded-xl bg-white border-2 border-slate-300 font-black text-xl text-center"
-                                                    />
-                                                    <div className="text-right min-w-[85px]">
-                                                        <span className="text-[10px] font-bold text-slate-400 block">Total Ítem</span>
-                                                        <span className="text-base font-black text-slate-900">${Number(it.total || 0).toFixed(2)}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                                        <div className="text-xs font-bold text-slate-600">
-                                            Subtotal: <strong>${Number(formFactura.subtotal || 0).toFixed(2)}</strong> • IVA 15%: <strong>${Number(formFactura.iva15 || 0).toFixed(2)}</strong> • Total: <strong className="text-indigo-900 text-base">${Number(formFactura.monto || 0).toFixed(2)}</strong>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={guardarFacturaCompra}
-                                            className="px-7 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm uppercase tracking-wider shadow-lg"
-                                        >
-                                            {editandoFacturaId ? 'ACTUALIZAR FACTURA' : 'GUARDAR FACTURA DE COMPRA'}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* ── SELECCIÓN DE FACTURAS POR RANGO DE FECHAS Y SUMA DEL TOTAL DE FACTURAS ── */}
-                            <div className="bg-white p-5 rounded-3xl border-2 border-indigo-500/30 shadow-lg space-y-4">
-                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                                    <div>
-                                        <span className="text-xs font-black uppercase text-indigo-700 block">
-                                            📅 FILTRO POR RANGO DE FECHAS Y SUMA AUTOMÁTICA DE FACTURAS
-                                        </span>
-                                        <h3 className="text-xl font-black text-slate-900">
-                                            Seleccionar Facturas por Fechas y Sumar Total ({resumenFacturasRango.cantidadSumadas} de {docsCompra.length} facturas)
-                                        </h3>
-                                    </div>
-
-                                    {/* Botones rápidos de rango de fechas */}
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => { setFechaFacturaDesde(''); setFechaFacturaHasta(today); setFacturasSeleccionadasIds([]); }}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase border ${
-                                                !fechaFacturaDesde && fechaFacturaHasta === today ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-700 border-slate-300'
-                                            }`}
-                                        >
-                                            Hasta Hoy
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => { setFechaFacturaDesde(''); setFechaFacturaHasta(''); setFacturasSeleccionadasIds([]); }}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase border ${
-                                                !fechaFacturaDesde && !fechaFacturaHasta ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 text-slate-700 border-slate-300'
-                                            }`}
-                                        >
-                                            Todas
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const mesIni = `${today.substring(0, 7)}-01`;
-                                                setFechaFacturaDesde(mesIni);
-                                                setFechaFacturaHasta(today);
-                                                setFacturasSeleccionadasIds([]);
-                                            }}
-                                            className="px-3 py-1.5 rounded-xl text-xs font-black uppercase bg-slate-100 hover:bg-indigo-100 text-slate-700 border border-slate-300"
-                                        >
-                                            Este Mes
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const sem = obtenerSemanaDeFecha(today);
-                                                setFechaFacturaDesde(sem.inicio);
-                                                setFechaFacturaHasta(sem.fin);
-                                                setFacturasSeleccionadasIds([]);
-                                            }}
-                                            className="px-3 py-1.5 rounded-xl text-xs font-black uppercase bg-slate-100 hover:bg-indigo-100 text-slate-700 border border-slate-300"
-                                        >
-                                            Esta Semana
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Selectores de Fecha Desde y Fecha Hasta */}
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200 items-end">
-                                    <div>
-                                        <label className="text-xs font-black uppercase text-slate-600 block mb-1">Fecha Desde:</label>
-                                        <input
-                                            type="date"
-                                            value={fechaFacturaDesde}
-                                            onChange={(e) => setFechaFacturaDesde(e.target.value)}
-                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 font-black text-sm outline-none focus:border-indigo-600"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-black uppercase text-slate-600 block mb-1">Fecha Hasta:</label>
-                                        <input
-                                            type="date"
-                                            value={fechaFacturaHasta}
-                                            onChange={(e) => setFechaFacturaHasta(e.target.value)}
-                                            className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 font-black text-sm outline-none focus:border-indigo-600"
-                                        />
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        {resumenFacturasRango.usandoSeleccionManual && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setFacturasSeleccionadasIds([])}
-                                                className="w-full py-2.5 px-3 rounded-xl bg-amber-100 text-amber-900 font-black text-xs uppercase border border-amber-300"
-                                            >
-                                                Sumar Todas las del Rango ({resumenFacturasRango.cantidadEnRango})
-                                            </button>
-                                        )}
-                                        {!resumenFacturasRango.usandoSeleccionManual && (
-                                            <div className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 text-indigo-900 font-black text-xs text-center border border-indigo-200">
-                                                ✓ Sumando {resumenFacturasRango.cantidadSumadas} factura(s) del rango
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* TARJETA TOTALIZADORA DE LA SUMA DE FACTURAS SELECCIONADAS */}
-                                <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 text-white p-5 rounded-3xl shadow-xl space-y-4">
-                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                                        <div className="bg-white/10 border border-indigo-400/40 p-3 rounded-2xl">
-                                            <span className="text-[10px] font-black uppercase text-indigo-300 block">
-                                                SUMA TOTAL FACTURAS ({resumenFacturasRango.cantidadSumadas})
-                                            </span>
-                                            <span className="text-2xl sm:text-3xl font-black text-white leading-tight block mt-0.5">
-                                                ${resumenFacturasRango.sumaTotalFacturas.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-slate-300 block">
-                                                Sub: ${resumenFacturasRango.sumaSubtotal.toFixed(2)} • IVA: ${resumenFacturasRango.sumaIva.toFixed(2)}
-                                            </span>
-                                        </div>
-
-                                        <div className="bg-white/10 border border-emerald-400/40 p-3 rounded-2xl">
-                                            <span className="text-[10px] font-black uppercase text-emerald-300 block">
-                                                VENTA GENERADA (100%)
-                                            </span>
-                                            <span className="text-2xl sm:text-3xl font-black text-[#25D366] leading-tight block mt-0.5">
-                                                ${resumenFacturasRango.ventaTotalGenerada.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-emerald-200 block">
-                                                {resumenFacturasRango.totalUnidades} u. totales
-                                            </span>
-                                        </div>
-
-                                        <div className="bg-white/10 border border-amber-400/40 p-3 rounded-2xl">
-                                            <span className="text-[10px] font-black uppercase text-amber-300 block">
-                                                UTILIDAD DE ESTAS FACTURAS
-                                            </span>
-                                            <span className="text-2xl sm:text-3xl font-black text-amber-300 leading-tight block mt-0.5">
-                                                +${resumenFacturasRango.utilidadGanadaFacturas.toFixed(2)}
-                                            </span>
-                                            <span className="text-[10px] font-bold text-slate-300 block">
-                                                Costo: ${resumenFacturasRango.costoTotalProductos.toFixed(2)}
-                                            </span>
-                                        </div>
-
-                                        <div className="bg-white/10 border border-white/15 p-3 rounded-2xl">
-                                            <span className="text-[10px] font-black uppercase text-sky-300 block">
-                                                TOTAL PAGADO
-                                            </span>
-                                            <span className="text-xl sm:text-2xl font-black text-sky-300 leading-tight block mt-0.5">
-                                                ${resumenFacturasRango.sumaPagado.toFixed(2)}
-                                            </span>
-                                        </div>
-
-                                        <div className="bg-white/10 border border-rose-400/30 p-3 rounded-2xl">
-                                            <span className="text-[10px] font-black uppercase text-rose-300 block">
-                                                SALDO PENDIENTE
-                                            </span>
-                                            <span className="text-xl sm:text-2xl font-black text-rose-300 leading-tight block mt-0.5">
-                                                ${resumenFacturasRango.sumaPendiente.toFixed(2)}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Suma de unidades por producto en el rango seleccionado */}
-                                    <div className="grid grid-cols-3 gap-2 bg-black/30 p-3 rounded-2xl border border-white/10 text-center">
-                                        <div>
-                                            <span className="text-[10px] font-black uppercase text-indigo-200 block">🥛 Vaso 165g Sumado</span>
-                                            <span className="text-base sm:text-lg font-black text-white">{resumenFacturasRango.unidadesPorProd.p1} u.</span>
-                                        </div>
-                                        <div>
-                                            <span className="text-[10px] font-black uppercase text-indigo-200 block">🥤 Vaso 340g Sumado</span>
-                                            <span className="text-base sm:text-lg font-black text-white">{resumenFacturasRango.unidadesPorProd.p2} u.</span>
-                                        </div>
-                                        <div>
-                                            <span className="text-[10px] font-black uppercase text-indigo-200 block">🍶 Botella 1/2L Sumada</span>
-                                            <span className="text-base sm:text-lg font-black text-white">{resumenFacturasRango.unidadesPorProd.p3} u.</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Listado de Facturas Filtradas y Registro de Pagos */}
-                                {resumenFacturasRango.facturasEnRango.length === 0 ? (
-                                    <p className="text-xs text-slate-400 font-bold py-6 text-center">
-                                        No hay facturas registradas en el rango de fechas seleccionado.
-                                    </p>
-                                ) : (
-                                    <div className="space-y-3 pt-2">
-                                        {resumenFacturasRango.facturasEnRango.map(fac => {
-                                            const pagado = (fac.pagos || []).reduce((a, p) => a + (parseFloat(p.monto) || 0), 0);
-                                            const unidsFac = extraerUnidadesDeFactura(fac);
-                                            const costoCalc = (unidsFac.p1 * 0.31) + (unidsFac.p2 * 0.70) + (unidsFac.p3 * 0.89);
-                                            const ventaCalc = (unidsFac.p1 * 0.42) + (unidsFac.p2 * 0.84) + (unidsFac.p3 * 1.04);
-                                            const utilCalc = ventaCalc - costoCalc;
-                                            const total = (parseFloat(fac.monto) || 0) > 0 ? parseFloat(fac.monto) : costoCalc;
-                                            const pendiente = Math.max(0, parseFloat((total - pagado).toFixed(2)));
-                                            const estaSeleccionada = facturasSeleccionadasIds.includes(fac.id);
-                                            const vendida100 = (fac.fecha || today) <= today;
-
-                                            return (
-                                                <div
-                                                    key={fac.id}
-                                                    className={`p-4 rounded-2xl border-2 transition-all space-y-2.5 ${
-                                                        estaSeleccionada ? 'bg-indigo-50/70 border-indigo-500 shadow-md' : 'bg-slate-50 border-slate-200'
-                                                    }`}
-                                                >
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                        <div className="flex items-start gap-3">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={estaSeleccionada}
-                                                                onChange={() => toggleSeleccionFactura(fac.id)}
-                                                                className="mt-1 w-5 h-5 accent-indigo-600 rounded cursor-pointer"
-                                                                title="Marcar para sumar individualmente"
-                                                            />
-                                                            <div>
-                                                                <div className="flex items-center gap-2 flex-wrap">
-                                                                    <span className="font-black text-base text-slate-900">Factura #{fac.numFact}</span>
-                                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                                                                        pendiente <= 0.05 ? 'bg-emerald-100 text-emerald-800' : (pagado > 0 ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-800')
-                                                                    }`}>
-                                                                        {pendiente <= 0.05 ? 'CANCELADA' : (pagado > 0 ? 'ABONADA' : 'PENDIENTE')}
-                                                                    </span>
-                                                                    {vendida100 && (
-                                                                        <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase">
-                                                                            ✓ 100% PRODUCTO VENDIDO
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                                <span className="text-xs font-bold text-slate-500 block">
-                                                                    Fecha: {fac.fecha} • Venta Generada: <strong className="text-emerald-700">${ventaCalc.toFixed(2)}</strong> • Utilidad: <strong className="text-emerald-700">+${utilCalc.toFixed(2)}</strong>
-                                                                </span>
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="flex items-center gap-4">
-                                                            <div className="text-right">
-                                                                <span className="text-[10px] font-black uppercase text-slate-400 block">Total Factura</span>
-                                                                <span className="text-lg font-black text-slate-900">${total.toFixed(2)}</span>
-                                                            </div>
-                                                            <div className="text-right">
-                                                                <span className="text-[10px] font-black uppercase text-emerald-600 block">Pagado</span>
-                                                                <span className="text-lg font-black text-emerald-700">${pagado.toFixed(2)}</span>
-                                                            </div>
-                                                            <div className="text-right">
-                                                                <span className="text-[10px] font-black uppercase text-rose-600 block">Saldo</span>
-                                                                <span className="text-lg font-black text-rose-700">${pendiente.toFixed(2)}</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Botones de acciones de la factura */}
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                                                        <div className="flex flex-wrap gap-1.5">
-                                                            {unidsFac.p1 > 0 && (
-                                                                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-black text-slate-700">
-                                                                    {unidsFac.p1}x Vaso 165g
-                                                                </span>
-                                                            )}
-                                                            {unidsFac.p2 > 0 && (
-                                                                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-black text-slate-700">
-                                                                    {unidsFac.p2}x Vaso 340g
-                                                                </span>
-                                                            )}
-                                                            {unidsFac.p3 > 0 && (
-                                                                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-black text-slate-700">
-                                                                    {unidsFac.p3}x Botella 1/2L
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex items-center gap-1.5">
-                                                            {fac.archivo && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => abrirPdfEnPestana(fac.archivo)}
-                                                                    className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-black"
-                                                                >
-                                                                    📄 Ver PDF
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setModalPagoCompra(fac);
-                                                                    setFormPago({
-                                                                        fecha: today,
-                                                                        monto: pendiente > 0 ? pendiente.toFixed(2) : '',
-                                                                        metodo: 'transferencia',
-                                                                        referencia: ''
-                                                                    });
-                                                                }}
-                                                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
-                                                            >
-                                                                💳 Registrar Pago
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => editarFacturaCompra(fac)}
-                                                                className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-800 text-xs font-black"
-                                                            >
-                                                                Editar
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => eliminarFacturaCompra(fac.id)}
-                                                                className="px-2.5 py-1.5 rounded-xl bg-rose-100 text-rose-700 text-xs font-black"
-                                                            >
-                                                                ✕
-                                                            </button>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Historial de pagos de esta factura */}
-                                                    {(fac.pagos || []).length > 0 && (
-                                                        <div className="pt-2 space-y-1">
-                                                            <span className="text-[10px] font-black uppercase text-slate-400 block">Pagos Realizados:</span>
-                                                            {(fac.pagos || []).map((p, idx) => (
-                                                                <div key={idx} className="text-xs font-bold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-lg flex justify-between">
-                                                                    <span>✓ {p.fecha} • {(p.metodo || 'Pago').toUpperCase()} {p.referenciaBanco ? `(${p.referenciaBanco})` : ''}</span>
-                                                                    <span className="font-black">${Number(p.monto).toFixed(2)}</span>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
                                     </div>
                                 )}
                             </div>
