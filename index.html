@@ -233,6 +233,81 @@
         'Girón', 'Yunguilla', 'La Unión', 'Santa Isabel'
     ];
 
+    // ── RUTERO FIJO OFICIAL DE DOMINGO (GIRÓN / YUNGUILLA) EN ORDEN EXACTO DE VISITA ──
+    const RUTERO_FIJO_DOMINGO_DEFAULT = [
+        { id: 'dom_01', nombre: 'La Victoria - Bertha Japón', telefono: '', datos: 'La Victoria', aliases: ['Bertha Japon', 'La Victoria Bertha Japon'] },
+        { id: 'dom_02', nombre: 'Gasolinera Ultra - Oswaldo Guamán', telefono: '', datos: 'Gasolinera Ultra', aliases: ['Oswaldo Guaman', 'Gasolinera Ultra'] },
+        { id: 'dom_03', nombre: 'Girón 1 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 1'] },
+        { id: 'dom_04', nombre: 'Girón 2 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 2'] },
+        { id: 'dom_05', nombre: 'Girón 3 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 3'] },
+        { id: 'dom_06', nombre: 'Girón 4 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 4'] },
+        { id: 'dom_07', nombre: 'Panadería Kprichos', telefono: '', datos: 'Girón', aliases: ['Kprichos', 'Caprichos', 'Panaderia Caprichos'] },
+        { id: 'dom_08', nombre: 'Panadería Krocantito', telefono: '', datos: 'Girón', aliases: ['Krocantito', 'Crocantito', 'Panaderia Crocantito'] },
+        { id: 'dom_09', nombre: 'Market Parque Central Girón', telefono: '', datos: 'Parque Central Girón', aliases: ['Parque Central Giron', 'Market Parque Central'] },
+        { id: 'dom_10', nombre: 'Sr. Taxi Girón', telefono: '', datos: 'Girón', aliases: ['Taxi Giron', 'Sr Taxi'] },
+        { id: 'dom_11', nombre: 'Ruta 59', telefono: '', datos: '', aliases: ['Ruta 59'] },
+        { id: 'dom_12', nombre: 'Panadería Lentag', telefono: '', datos: 'Lentag', aliases: ['Lentag'] },
+        { id: 'dom_13', nombre: 'Bertha Tienda Esquina Unión', telefono: '', datos: 'La Unión', aliases: ['Bertha Esquina Union', 'Bertha Union'] },
+        { id: 'dom_14', nombre: 'Panadería Carlos Durán La Unión', telefono: '', datos: 'La Unión', aliases: ['Carlos Duran', 'Panaderia Carlos Duran'] },
+        { id: 'dom_15', nombre: 'Comercial Beltrán', telefono: '', datos: 'La Unión / Yunguilla', aliases: ['Beltran', 'Comercial Beltran'] },
+        { id: 'dom_16', nombre: 'Bertha Chacha', telefono: '', datos: '', aliases: ['Bertha Chacha'] },
+        { id: 'dom_17', nombre: 'Bolívar Suqui', telefono: '', datos: '', aliases: ['Bolivar Suqui', 'Suqui'] }
+    ];
+
+    // Asigna una nota al MEJOR cliente coincidente del rutero (para calcular media semanal sin duplicados)
+    const buscarMejorClienteRutero = (nota, clientesRutero) => {
+        if (!nota || !Array.isArray(clientesRutero) || clientesRutero.length === 0) return null;
+        if (nota.ruteroClienteId) {
+            const directo = clientesRutero.find(c => c.id === nota.ruteroClienteId);
+            if (directo) return directo;
+        }
+        const nomNota = (nota.cliente || '').trim();
+        if (!nomNota || esConsumidorFinal(nomNota)) return null;
+        const nNorm = normTxt(nomNota);
+        const nTokens = tokensCliente(nomNota);
+        const nNums = (nNorm.match(/\b\d+\b/g) || []);
+
+        let mejor = null;
+        let mejorScore = 0;
+
+        clientesRutero.forEach(cli => {
+            const candidatos = [cli.nombre, ...(cli.aliases || [])].filter(Boolean);
+            candidatos.forEach(cand => {
+                const cNorm = normTxt(cand);
+                if (!cNorm) return;
+                if (cNorm === nNorm) {
+                    if (100 > mejorScore) { mejorScore = 100; mejor = cli; }
+                    return;
+                }
+                // Si ambos tienen números explícitos distintos (ej. "Girón 1" vs "Girón 2"), no coinciden
+                const cNums = (cNorm.match(/\b\d+\b/g) || []);
+                if (nNums.length > 0 && cNums.length > 0 && !nNums.some(num => cNums.includes(num))) return;
+
+                const cTokens = tokensCliente(cand);
+                if (nTokens.length === 0 || cTokens.length === 0) return;
+
+                let score = 0;
+                const coincidencias = nTokens.filter(t => cTokens.some(u => tokensParecidos(t, u))).length;
+                if (coincidencias > 0) {
+                    const ratioMenor = coincidencias / Math.min(nTokens.length, cTokens.length);
+                    const ratioMayor = coincidencias / Math.max(nTokens.length, cTokens.length);
+                    if (coincidencias >= 2 || (coincidencias === 1 && ratioMenor === 1 && nTokens[0].length >= 5 && cTokens.length <= 2)) {
+                        score = Math.round((ratioMenor * 50) + (ratioMayor * 35) + (coincidencias * 5));
+                    }
+                }
+                if (score === 0 && nombresSimilares(nomNota, cand)) {
+                    score = 60;
+                }
+                if (score > mejorScore && score >= 55) {
+                    mejorScore = score;
+                    mejor = cli;
+                }
+            });
+        });
+
+        return mejor;
+    };
+
     // ── AGRUPACIÓN INTELIGENTE DE CLIENTES CON NOMBRES SIMILARES ──
     const PALABRAS_IGNORADAS_CLIENTE = new Set(['tienda','tiendas','abarrotes','sr','sra','srta','don','dona','doña','senor','senora','de','del','la','el','los','las','y','mi','su','comercial','micromercado','minimarket','market','bodega','despensa']);
     const normTxt = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -483,6 +558,13 @@
         const [docsDevolucion, setDocsDevolucion] = useState([]);
         const [cargas, setCargas] = useState([]);
         const [movManuales, setMovManuales] = useState([]);
+        const [ruterosFijos, setRuterosFijos] = useState(() => {
+            try {
+                const s = localStorage.getItem('austropolaca_ruteros_v1');
+                if (s) return JSON.parse(s);
+            } catch(e) {}
+            return {};
+        });
 
         // ── CONEXIÓN A FIREBASE ──
         useEffect(() => {
@@ -517,6 +599,20 @@
                         });
                         setVentasNotas(lista);
                         try { localStorage.setItem('austropolaca_ventas_notas_v1', JSON.stringify(lista)); } catch(e) {}
+                    });
+                    FB.onSnapshot(col('ruterosFijos'), s => {
+                        const mapa = {};
+                        s.docs.forEach(d => {
+                            const data = d.data();
+                            if (Array.isArray(data.clientes)) mapa[d.id] = data.clientes;
+                        });
+                        if (Object.keys(mapa).length > 0) {
+                            setRuterosFijos(prev => {
+                                const merged = { ...prev, ...mapa };
+                                try { localStorage.setItem('austropolaca_ruteros_v1', JSON.stringify(merged)); } catch(e) {}
+                                return merged;
+                            });
+                        }
                     });
 
                 } catch(e) {
@@ -841,6 +937,7 @@
                 semanaEtiqueta: semanaInfo.etiqueta,
                 rutaDia: rutaFechaNota.nombre,
                 cliente: clienteFinal,
+                ruteroClienteId: formNota.ruteroClienteId || null,
                 ciudad: ciudadFinal,
                 direccion: ciudadFinal,
                 totalUnidades,
@@ -1249,119 +1346,239 @@
             };
         }, [ventasNotas, formNota.fecha, today]);
 
-        // ── HOJA DE RUTA OFICIAL (DESDE LUNES 7 DE DICIEMBRE DE 2026) ──
-        // Lunes: Alausí, Javín, Zhud, Suscal, Chunchi | Martes: Cañar, Tambo | Miércoles: San Juan Bosco, Gualaquiza, Limón
-        // Jueves: Méndez, Patuca, Logroño, Huambi | Domingo: Girón, Yunguilla (se llena automáticamente al registrar clientes)
+        // ── HOJA DE RUTA GENERAL ÚNICA (CON RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL) ──
         const [filtroHojaRuta, setFiltroHojaRuta] = useState('todas');
         const [busquedaHojaRuta, setBusquedaHojaRuta] = useState('');
-        const [vistaHojaRuta, setVistaHojaRuta] = useState('clientes'); // 'clientes' | 'fechas'
-        const hojaDeRutaData = useMemo(() => {
-            const realesDesde7Dic = (ventasNotas || []).filter(v => {
-                if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
-                const f = v.fecha || '';
-                return f >= FECHA_INICIO_HOJA_RUTA;
+        const [editandoRutero, setEditandoRutero] = useState(null); // { rutaId, clienteId, nombre, telefono, datos }
+        const [agregandoEnRuta, setAgregandoEnRuta] = useState(null); // rutaId
+        const [nuevoClienteRutero, setNuevoClienteRutero] = useState({ nombre: '', telefono: '', datos: '', posicion: '' });
+
+        const guardarRuteroRuta = async (rutaId, nuevaLista) => {
+            setRuterosFijos(prev => {
+                const next = { ...prev, [rutaId]: nuevaLista };
+                try { localStorage.setItem('austropolaca_ruteros_v1', JSON.stringify(next)); } catch(e) {}
+                return next;
             });
+            try {
+                if (window.appDb && window.appId && window.FB) {
+                    const ref = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', rutaId);
+                    await FB.setDoc(ref, { rutaId, clientes: nuevaLista, updatedAt: new Date().toISOString() }, { merge: true });
+                }
+            } catch(e) {}
+        };
+
+        const hojaDeRutaData = useMemo(() => {
+            const todasNotasReales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme);
             const ordenRutas = ['lunes_alausi', 'martes_canar', 'miercoles_oriente1', 'jueves_oriente2', 'domingo_yunguilla'];
             const qBusq = normTxt(busquedaHojaRuta);
 
             return ordenRutas.map(rid => {
                 const ruta = RUTAS_OFICIALES.find(r => r.id === rid);
                 const fechaMinRuta = ruta?.fechaInicio || FECHA_INICIO_HOJA_RUTA;
-                const notasRuta = realesDesde7Dic.filter(v => {
-                    const f = v.fecha || '';
-                    return f >= fechaMinRuta && obtenerRutaPorFecha(f).id === rid;
-                });
 
-                const porFecha = {};
-                notasRuta.forEach(v => { const f = v.fecha || today; (porFecha[f] = porFecha[f] || []).push(v); });
-                const dias = Object.keys(porFecha).sort((a, b) => b.localeCompare(a)).map(f => {
-                    const notas = ordenarPorIngreso(porFecha[f]);
-                    return {
-                        fecha: f,
-                        notas,
-                        totalMonto: parseFloat(notas.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2)),
-                        totalUnidades: notas.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
-                    };
-                });
+                // Todas las notas históricas de esta ruta (se usan para coincidencias y media de compra semanal)
+                const notasHistoricasRuta = ordenarPorIngreso(
+                    todasNotasReales.filter(v => obtenerRutaPorFecha(v.fecha || today).id === rid)
+                );
 
-                // Clientes de la Hoja de Ruta en ORDEN EXACTO DE VISITA (ingreso #1 -> último)
-                const agrupar = crearAgrupadorClientes();
-                const cliMap = {};
-                const cliOrden = [];
-                ordenarPorIngreso(notasRuta).filter(v => !esConsumidorFinal(v.cliente)).forEach(v => {
-                    const g = agrupar(v.cliente, rid);
-                    if (!cliMap[g.key]) {
-                        cliMap[g.key] = {
-                            grupo: g,
-                            ciudades: new Set(),
-                            monto: 0,
-                            unidades: 0,
-                            compras: 0,
-                            ultimaFecha: '',
-                            horaVisita: horaDeIngreso(v),
-                            ultimoPedido: { p1: 0, p2: 0, p3: 0, monto: 0 },
-                            unidadesPorProd: { p1: 0, p2: 0, p3: 0 }
-                        };
-                        cliOrden.push(g.key);
-                    }
-                    const c = cliMap[g.key];
-                    if (v.ciudad) c.ciudades.add(v.ciudad);
-                    c.monto += Number(v.totalMonto) || 0;
-                    c.unidades += Number(v.totalUnidades) || 0;
-                    c.compras += 1;
-                    const pedidoActual = { p1: 0, p2: 0, p3: 0, monto: Number(v.totalMonto) || 0 };
-                    (v.items || []).forEach(it => {
-                        const pid = normalizarIdProducto(it);
-                        if (pid) {
-                            const q = parseInt(it.q) || 0;
-                            c.unidadesPorProd[pid] += q;
-                            pedidoActual[pid] += q;
+                // Lista base fija del rutero general de esta ruta:
+                // - Domingo usa el rutero fijo oficial de 17 clientes (o la versión editada por el usuario)
+                // - Otros días usan la versión editada/guardada o se generan automáticamente desde el 7 de dic en orden de visita
+                let listaBase = [];
+                if (Array.isArray(ruterosFijos[rid])) {
+                    listaBase = ruterosFijos[rid];
+                } else if (rid === 'domingo_yunguilla') {
+                    listaBase = RUTERO_FIJO_DOMINGO_DEFAULT;
+                } else {
+                    const notasLimpiasDesdeInicio = notasHistoricasRuta.filter(v => (v.fecha || '') >= fechaMinRuta);
+                    const agrupar = crearAgrupadorClientes();
+                    const seen = {};
+                    notasLimpiasDesdeInicio.filter(v => !esConsumidorFinal(v.cliente)).forEach(v => {
+                        const g = agrupar(v.cliente, rid);
+                        if (!seen[g.key]) {
+                            seen[g.key] = true;
+                            listaBase.push({
+                                id: `${rid}_${listaBase.length + 1}_${normTxt(g.nombre).replace(/\s+/g, '_').slice(0, 18)}`,
+                                nombre: g.nombre,
+                                telefono: '',
+                                datos: (v.ciudad && v.ciudad !== ruta.nombre) ? v.ciudad : '',
+                                aliases: g.variantes || [g.nombre]
+                            });
                         }
                     });
-                    if ((v.fecha || '') >= c.ultimaFecha) {
-                        c.ultimaFecha = v.fecha || '';
-                        c.ultimoPedido = pedidoActual;
-                    }
-                });
+                }
 
-                let clientes = cliOrden.map((k, idx) => {
-                    const c = cliMap[k];
-                    return {
-                        ordenVisita: idx + 1,
-                        key: c.grupo.key,
-                        nombre: c.grupo.nombre,
-                        variantes: c.grupo.variantes,
-                        ciudad: [...c.ciudades].join(', ') || ruta.nombre,
-                        monto: parseFloat(c.monto.toFixed(2)),
-                        unidades: c.unidades,
-                        compras: c.compras,
-                        ultimaFecha: c.ultimaFecha,
-                        horaVisita: c.horaVisita,
-                        ultimoPedido: c.ultimoPedido,
-                        unidadesPorProd: c.unidadesPorProd,
-                        promedio: c.compras ? parseFloat((c.monto / c.compras).toFixed(2)) : 0
+                // Coincidencias sobre TODAS las notas de esta ruta para calcular MEDIA DE COMPRA SEMANAL por cliente
+                const statsPorId = {};
+                listaBase.forEach(c => {
+                    statsPorId[c.id] = {
+                        semanas: {},
+                        totalMonto: 0,
+                        totalUnidades: 0,
+                        totalP1: 0,
+                        totalP2: 0,
+                        totalP3: 0,
+                        coincidencias: 0,
+                        ultimaFecha: '',
+                        horaVisita: '',
+                        ultimoPedido: { p1: 0, p2: 0, p3: 0, monto: 0 }
                     };
                 });
 
-                if (qBusq) {
-                    clientes = clientes.filter(c =>
+                notasHistoricasRuta.forEach(v => {
+                    const match = buscarMejorClienteRutero(v, listaBase);
+                    if (!match || !statsPorId[match.id]) return;
+                    const st = statsPorId[match.id];
+                    const semClave = obtenerSemanaDeFecha(v.fecha || today).clave;
+                    const monto = Number(v.totalMonto) || 0;
+                    const unids = Number(v.totalUnidades) || 0;
+                    let q1 = 0, q2 = 0, q3 = 0;
+                    (v.items || []).forEach(it => {
+                        const pid = normalizarIdProducto(it);
+                        const q = parseInt(it.q) || 0;
+                        if (pid === 'p1') q1 += q;
+                        if (pid === 'p2') q2 += q;
+                        if (pid === 'p3') q3 += q;
+                    });
+
+                    if (!st.semanas[semClave]) st.semanas[semClave] = { monto: 0, unids: 0, p1: 0, p2: 0, p3: 0 };
+                    st.semanas[semClave].monto += monto;
+                    st.semanas[semClave].unids += unids;
+                    st.semanas[semClave].p1 += q1;
+                    st.semanas[semClave].p2 += q2;
+                    st.semanas[semClave].p3 += q3;
+
+                    st.totalMonto += monto;
+                    st.totalUnidades += unids;
+                    st.totalP1 += q1;
+                    st.totalP2 += q2;
+                    st.totalP3 += q3;
+                    st.coincidencias += 1;
+                    if (!st.horaVisita) st.horaVisita = horaDeIngreso(v);
+                    if ((v.fecha || '') >= st.ultimaFecha) {
+                        st.ultimaFecha = v.fecha || '';
+                        st.ultimoPedido = { p1: q1, p2: q2, p3: q3, monto };
+                    }
+                });
+
+                const clientesCompletos = listaBase.map((c, idx) => {
+                    const st = statsPorId[c.id];
+                    const numSemanas = Object.keys(st.semanas).length;
+                    const mediaSemanalMonto = numSemanas > 0 ? parseFloat((st.totalMonto / numSemanas).toFixed(2)) : 0;
+                    const mediaSemanalUnidades = numSemanas > 0 ? Math.round(st.totalUnidades / numSemanas) : 0;
+                    const mediaSemanalProd = {
+                        p1: numSemanas > 0 ? Math.round(st.totalP1 / numSemanas) : 0,
+                        p2: numSemanas > 0 ? Math.round(st.totalP2 / numSemanas) : 0,
+                        p3: numSemanas > 0 ? Math.round(st.totalP3 / numSemanas) : 0
+                    };
+                    return {
+                        ...c,
+                        ordenVisita: idx + 1,
+                        semanasConCompra: numSemanas,
+                        coincidencias: st.coincidencias,
+                        mediaSemanalMonto,
+                        mediaSemanalUnidades,
+                        mediaSemanalProd,
+                        ultimaFecha: st.ultimaFecha,
+                        horaVisita: st.horaVisita,
+                        ultimoPedido: st.ultimoPedido
+                    };
+                });
+
+                const clientes = qBusq
+                    ? clientesCompletos.filter(c =>
                         normTxt(c.nombre).includes(qBusq) ||
-                        normTxt(c.ciudad).includes(qBusq) ||
-                        (c.variantes || []).some(vn => normTxt(vn).includes(qBusq))
-                    );
-                }
+                        normTxt(c.datos).includes(qBusq) ||
+                        normTxt(c.telefono).includes(qBusq) ||
+                        (c.aliases || []).some(a => normTxt(a).includes(qBusq))
+                    )
+                    : clientesCompletos;
+
+                const mediaSemanalRutaMonto = parseFloat(clientesCompletos.reduce((a, c) => a + c.mediaSemanalMonto, 0).toFixed(2));
+                const mediaSemanalRutaUnidades = clientesCompletos.reduce((a, c) => a + c.mediaSemanalUnidades, 0);
 
                 return {
                     ruta,
-                    dias,
+                    listaBase,
                     clientes,
-                    totalClientes: cliOrden.length,
-                    totalNotas: notasRuta.length,
-                    totalMonto: parseFloat(notasRuta.reduce((a, n) => a + (Number(n.totalMonto) || 0), 0).toFixed(2)),
-                    totalUnidades: notasRuta.reduce((a, n) => a + (Number(n.totalUnidades) || 0), 0)
+                    totalClientes: clientesCompletos.length,
+                    mediaSemanalRutaMonto,
+                    mediaSemanalRutaUnidades
                 };
             });
-        }, [ventasNotas, busquedaHojaRuta, today]);
+        }, [ventasNotas, ruterosFijos, busquedaHojaRuta, today]);
+
+        const obtenerListaEditableRuta = (rutaId) => {
+            const encontrado = hojaDeRutaData.find(r => r.ruta.id === rutaId);
+            return encontrado ? encontrado.listaBase.map(c => ({ ...c, aliases: [...(c.aliases || [])] })) : [];
+        };
+
+        const guardarEdicionClienteRutero = async () => {
+            if (!editandoRutero) return;
+            const nombreLimpio = (editandoRutero.nombre || '').trim();
+            if (!nombreLimpio) {
+                setError("El nombre del cliente no puede quedar vacío.");
+                return;
+            }
+            const lista = obtenerListaEditableRuta(editandoRutero.rutaId).map(c => {
+                if (c.id !== editandoRutero.clienteId) return c;
+                const aliasesSet = new Set([...(c.aliases || []), c.nombre, nombreLimpio].filter(Boolean));
+                return {
+                    ...c,
+                    nombre: nombreLimpio,
+                    telefono: (editandoRutero.telefono || '').trim(),
+                    datos: (editandoRutero.datos || '').trim(),
+                    aliases: [...aliasesSet]
+                };
+            });
+            await guardarRuteroRuta(editandoRutero.rutaId, lista);
+            setEditandoRutero(null);
+            mostrarAviso(`✓ Cliente actualizado en la Hoja de Ruta: ${nombreLimpio}`);
+        };
+
+        const agregarClienteARutero = async (rutaId) => {
+            const nombreLimpio = (nuevoClienteRutero.nombre || '').trim();
+            if (!nombreLimpio) {
+                setError("Ingresa el nombre del nuevo cliente para agregarlo a la ruta.");
+                return;
+            }
+            const lista = obtenerListaEditableRuta(rutaId);
+            const nuevo = {
+                id: `cli_${rutaId}_${Date.now()}`,
+                nombre: nombreLimpio,
+                telefono: (nuevoClienteRutero.telefono || '').trim(),
+                datos: (nuevoClienteRutero.datos || '').trim(),
+                aliases: [nombreLimpio]
+            };
+            const posNum = parseInt(nuevoClienteRutero.posicion);
+            if (!isNaN(posNum) && posNum >= 1 && posNum <= lista.length) {
+                lista.splice(posNum - 1, 0, nuevo);
+            } else {
+                lista.push(nuevo);
+            }
+            await guardarRuteroRuta(rutaId, lista);
+            setNuevoClienteRutero({ nombre: '', telefono: '', datos: '', posicion: '' });
+            setAgregandoEnRuta(null);
+            mostrarAviso(`✓ Nuevo cliente agregado a la ruta: ${nombreLimpio}`);
+        };
+
+        const moverClienteRutero = async (rutaId, clienteId, delta) => {
+            const lista = obtenerListaEditableRuta(rutaId);
+            const idx = lista.findIndex(c => c.id === clienteId);
+            if (idx < 0) return;
+            const nuevoIdx = idx + delta;
+            if (nuevoIdx < 0 || nuevoIdx >= lista.length) return;
+            const [item] = lista.splice(idx, 1);
+            lista.splice(nuevoIdx, 0, item);
+            await guardarRuteroRuta(rutaId, lista);
+        };
+
+        const eliminarClienteRutero = async (rutaId, cliente) => {
+            if (!confirm(`¿Quitar a "${cliente.nombre}" de la Hoja de Ruta?`)) return;
+            const lista = obtenerListaEditableRuta(rutaId).filter(c => c.id !== cliente.id);
+            await guardarRuteroRuta(rutaId, lista);
+            mostrarAviso(`✓ Cliente quitado de la Hoja de Ruta: ${cliente.nombre}`);
+        };
 
         // ═══════════════════════════════════════════════════════════════════════════
         // CARGA DEL DÍA: FECHA, CIUDAD Y CUÁNTAS UNIDADES CARGO DE CADA ÍTEM AL INICIAR RUTA
@@ -3468,12 +3685,7 @@
                     )}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
-                        PESTAÑA 5: HOJA DE RUTA OFICIAL (DESDE LUNES 7 DE DICIEMBRE DE 2026)
-                        Lunes: Alausí, Javín, Zhud, Suscal, Chunchi
-                        Martes: Cañar, Tambo
-                        Miércoles: San Juan Bosco, Gualaquiza, Limón
-                        Jueves: Méndez, Patuca, Logroño, Huambi
-                        Domingo: Girón, Yunguilla (se registra automáticamente en ruta)
+                        PESTAÑA 5: HOJA DE RUTA GENERAL ÚNICA (RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL)
                     ═══════════════════════════════════════════════════════════════════════════ */}
                     {activeTab === 'hojaRuta' && (
                         <div className="max-w-5xl mx-auto space-y-4 fade-in">
@@ -3481,31 +3693,18 @@
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
-                                            🗺️ HOJA DE RUTA OFICIAL • DESDE LUNES 7 DE DICIEMBRE
+                                            🗺️ RUTERO GENERAL OFICIAL • MEDIA DE COMPRA SEMANAL
                                         </span>
                                         <h2 className="text-lg sm:text-xl font-black uppercase">
-                                            Hoja de Ruta Semanal por Zona y Orden de Visita
+                                            Hoja de Ruta General (Editable)
                                         </h2>
                                         <p className="text-xs font-bold text-emerald-100 mt-0.5">
-                                            Solo considera registros correctos desde el Lunes 7 de diciembre en adelante.
+                                            Registro único por ruta. Las coincidencias de ventas calculan la media de compra semanal de cada cliente.
                                         </p>
                                     </div>
-                                    <div className="flex items-center gap-1.5 bg-white/10 p-1 rounded-xl">
-                                        <button
-                                            type="button"
-                                            onClick={() => setVistaHojaRuta('clientes')}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${vistaHojaRuta === 'clientes' ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
-                                        >
-                                            📋 Clientes en Ruta
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setVistaHojaRuta('fechas')}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${vistaHojaRuta === 'fechas' ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
-                                        >
-                                            📅 Notas por Fecha
-                                        </button>
-                                    </div>
+                                    <span className="px-3 py-1.5 rounded-xl bg-white/15 text-[#25D366] font-black text-xs">
+                                        {hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)} clientes en rutas
+                                    </span>
                                 </div>
 
                                 <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
@@ -3515,7 +3714,7 @@
                                             onClick={() => setFiltroHojaRuta('todas')}
                                             className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === 'todas' ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
                                         >
-                                            Todas ({hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)})
+                                            Todas
                                         </button>
                                         {hojaDeRutaData.map(r => (
                                             <button
@@ -3530,129 +3729,267 @@
                                     </div>
                                     <input
                                         type="text"
-                                        placeholder="🔍 Buscar cliente o pueblo..."
+                                        placeholder="🔍 Buscar cliente, dato o teléfono..."
                                         value={busquedaHojaRuta}
                                         onChange={(e) => setBusquedaHojaRuta(e.target.value)}
-                                        className="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none sm:w-56"
+                                        className="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none sm:w-60"
                                     />
                                 </div>
                             </div>
 
                             {hojaDeRutaData.filter(r => filtroHojaRuta === 'todas' || r.ruta.id === filtroHojaRuta).map(r => (
                                 <div key={r.ruta.id} className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
+                                    {/* Cabecera de cada Ruta */}
                                     <div className={`p-3.5 sm:p-4 border-b flex flex-wrap items-center justify-between gap-2 ${r.ruta.badgeColor}`}>
                                         <div>
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <span className="text-sm sm:text-base font-black uppercase">{r.ruta.dia}</span>
-                                                <span className="px-2 py-0.5 rounded-full bg-white/75 text-[10px] font-black uppercase">
-                                                    {r.ruta.etiquetaInicio}
+                                                <span className="px-2 py-0.5 rounded-full bg-white/80 text-[10px] font-black uppercase">
+                                                    {r.totalClientes} clientes fijos
                                                 </span>
                                             </div>
                                             <span className="block text-xs sm:text-sm font-black mt-0.5">📍 {r.ruta.nombre}</span>
                                         </div>
-                                        <div className="text-right">
-                                            <span className="block text-base sm:text-lg font-black">${r.totalMonto.toFixed(2)}</span>
-                                            <span className="block text-[11px] font-black">
-                                                {r.totalClientes} clientes • {r.totalNotas} notas • {r.totalUnidades} u.
-                                            </span>
+
+                                        <div className="flex flex-wrap items-center gap-2.5">
+                                            <div className="text-right">
+                                                <span className="block text-[10px] font-black uppercase opacity-80">Media Semanal Ruta</span>
+                                                <span className="block text-sm sm:text-base font-black">
+                                                    ${r.mediaSemanalRutaMonto.toFixed(2)} • {r.mediaSemanalRutaUnidades} u./sem
+                                                </span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setAgregandoEnRuta(agregandoEnRuta === r.ruta.id ? null : r.ruta.id);
+                                                    setNuevoClienteRutero({ nombre: '', telefono: '', datos: '', posicion: '' });
+                                                }}
+                                                className="px-3 py-2 rounded-xl bg-[#075E54] hover:bg-emerald-900 text-white font-black text-xs uppercase shadow"
+                                            >
+                                                + Cliente Nuevo
+                                            </button>
                                         </div>
                                     </div>
 
                                     <div className="p-3.5 space-y-3">
-                                        {vistaHojaRuta === 'clientes' ? (
-                                            r.clientes.length === 0 ? (
-                                                <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
-                                                    {r.ruta.id === 'domingo_yunguilla'
-                                                        ? '📌 Los clientes de Domingo (Girón, Yunguilla) aparecerán aquí automáticamente en orden de visita conforme los registres en la ruta.'
-                                                        : 'Sin clientes registrados en esta ruta a partir de ' + r.ruta.fechaInicio + '.'}
+                                        {/* Formulario para Agregar Cliente Nuevo en esta Ruta */}
+                                        {agregandoEnRuta === r.ruta.id && (
+                                            <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-2.5">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs font-black uppercase text-emerald-950">
+                                                        ➕ Agregar Cliente Nuevo a {r.ruta.dia} ({r.ruta.nombre})
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setAgregandoEnRuta(null)}
+                                                        className="text-xs font-black text-slate-500 hover:text-slate-800"
+                                                    >
+                                                        Cancelar
+                                                    </button>
                                                 </div>
-                                            ) : (
-                                                <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 overflow-hidden">
-                                                    {r.clientes.map((c) => (
-                                                        <div key={c.key} className="p-3 bg-white hover:bg-emerald-50/40 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
-                                                            <div className="min-w-0 flex-1">
-                                                                <div className="flex items-center gap-1.5">
-                                                                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg bg-[#075E54] text-white text-[11px] font-black shrink-0">
-                                                                        #{c.ordenVisita}
-                                                                    </span>
-                                                                    <span className="text-sm font-black text-slate-900 truncate">{c.nombre}</span>
-                                                                </div>
-                                                                <span className="block text-[11px] font-bold text-slate-500 mt-0.5">
-                                                                    🕒 {c.horaVisita} • 📍 {c.ciudad} • {c.compras} {c.compras === 1 ? 'visita' : 'visitas'} • Última: {c.ultimaFecha}
-                                                                </span>
-                                                                <div className="flex flex-wrap gap-1 mt-1">
-                                                                    {c.ultimoPedido.p1 > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-900">165g: {c.ultimoPedido.p1}</span>}
-                                                                    {c.ultimoPedido.p2 > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-black text-sky-900">340g: {c.ultimoPedido.p2}</span>}
-                                                                    {c.ultimoPedido.p3 > 0 && <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-black text-purple-900">1/2L: {c.ultimoPedido.p3}</span>}
-                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-black text-slate-700">
-                                                                        Prom: ${c.promedio.toFixed(2)}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                            <div className="flex items-center gap-2.5 shrink-0 ml-auto">
-                                                                <div className="text-right">
-                                                                    <span className="block text-sm font-black text-emerald-800">${c.monto.toFixed(2)}</span>
-                                                                    <span className="block text-[10px] font-black text-slate-500">{c.unidades} u.</span>
-                                                                </div>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setEditandoVentaId(null);
-                                                                        setFormNota(prev => ({
-                                                                            ...prev,
-                                                                            cliente: c.nombre,
-                                                                            ciudad: r.ruta.nombre
-                                                                        }));
-                                                                        setActiveTab('notaVenta');
-                                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                                    }}
-                                                                    className="px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-xs active:scale-95"
-                                                                    title="Hacer Nota de Venta a este cliente"
-                                                                >
-                                                                    ⚡ Vender
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    ))}
+                                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Nombre del cliente / tienda *"
+                                                        value={nuevoClienteRutero.nombre}
+                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, nombre: e.target.value }))}
+                                                        className="sm:col-span-4 px-3 py-2 rounded-xl bg-white border border-emerald-300 font-black text-xs outline-none"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Teléfono (opcional)"
+                                                        value={nuevoClienteRutero.telefono}
+                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, telefono: e.target.value }))}
+                                                        className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border border-emerald-300 font-bold text-xs outline-none"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Datos / Referencia / Sector"
+                                                        value={nuevoClienteRutero.datos}
+                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, datos: e.target.value }))}
+                                                        className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border border-emerald-300 font-bold text-xs outline-none"
+                                                    />
+                                                    <input
+                                                        type="number"
+                                                        min="1"
+                                                        placeholder={`Pos. (1-${r.totalClientes + 1})`}
+                                                        value={nuevoClienteRutero.posicion}
+                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, posicion: e.target.value }))}
+                                                        className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-emerald-300 font-black text-xs text-center outline-none"
+                                                        title="Número de orden en la ruta (vacío = al final)"
+                                                    />
                                                 </div>
-                                            )
+                                                <button
+                                                    type="button"
+                                                    onClick={() => agregarClienteARutero(r.ruta.id)}
+                                                    className="w-full py-2.5 rounded-xl bg-[#075E54] hover:bg-emerald-800 text-white font-black text-xs uppercase shadow"
+                                                >
+                                                    ✓ Guardar Cliente en Rutero
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {/* Listado Único del Rutero General */}
+                                        {r.clientes.length === 0 ? (
+                                            <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
+                                                Sin clientes en esta ruta todavía. Usa el botón "+ Cliente Nuevo" o registra notas en esta ruta.
+                                            </div>
                                         ) : (
-                                            r.dias.length === 0 ? (
-                                                <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
-                                                    Sin notas registradas en esta ruta a partir de {r.ruta.fechaInicio}.
-                                                </div>
-                                            ) : (
-                                                r.dias.map(d => (
-                                                    <div key={d.fecha} className="rounded-2xl border border-slate-200 overflow-hidden">
-                                                        <div className="px-3 py-2 bg-slate-100 flex justify-between text-xs font-black text-slate-700">
-                                                            <span>📅 {d.fecha}</span>
-                                                            <span>{d.notas.length} notas • {d.totalUnidades} u. • ${d.totalMonto.toFixed(2)}</span>
-                                                        </div>
-                                                        <div className="divide-y divide-slate-100">
-                                                            {d.notas.map((v, i) => (
-                                                                <div key={v.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                                                                    <div className="min-w-0">
-                                                                        <span className="text-sm font-black text-slate-900 block truncate">
-                                                                            <span className="inline-block mr-1 px-1.5 rounded bg-emerald-700 text-white text-[11px]">#{i + 1}</span>{v.cliente}
+                                            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 overflow-hidden">
+                                                {r.clientes.map((c) => {
+                                                    const estaEditando = editandoRutero && editandoRutero.rutaId === r.ruta.id && editandoRutero.clienteId === c.id;
+                                                    return (
+                                                        <div key={c.id} className="p-3 bg-white hover:bg-emerald-50/30 transition-all">
+                                                            {estaEditando ? (
+                                                                <div className="space-y-2 bg-amber-50/80 p-3 rounded-xl border border-amber-300">
+                                                                    <div className="flex items-center justify-between">
+                                                                        <span className="text-xs font-black uppercase text-amber-900">
+                                                                            ✏️ Editando #{c.ordenVisita} en {r.ruta.dia}
                                                                         </span>
-                                                                        <span className="text-[11px] font-bold text-slate-400 block">
-                                                                            🕒 {horaDeIngreso(v)} • {v.numeroNota} • {(v.items || []).filter(it => it.q > 0).map(it => `${it.q}x ${it.nombreCorto || it.peso}`).join(', ')}
-                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditandoRutero(null)}
+                                                                            className="text-xs font-black text-slate-500"
+                                                                        >
+                                                                            Cancelar
+                                                                        </button>
                                                                     </div>
-                                                                    <div className="flex items-center gap-2 shrink-0">
-                                                                        <div className="text-right">
-                                                                            <span className="block text-sm font-black text-emerald-800">${Number(v.totalMonto || 0).toFixed(2)}</span>
-                                                                            <span className="block text-[10px] font-black text-slate-500">{v.totalUnidades} u.</span>
+                                                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                                        <input
+                                                                            type="text"
+                                                                            placeholder="Nombre del cliente *"
+                                                                            value={editandoRutero.nombre}
+                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, nombre: e.target.value }))}
+                                                                            className="px-3 py-2 rounded-lg bg-white border border-amber-400 font-black text-xs outline-none"
+                                                                        />
+                                                                        <input
+                                                                            type="text"
+                                                                            placeholder="Teléfono"
+                                                                            value={editandoRutero.telefono}
+                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, telefono: e.target.value }))}
+                                                                            className="px-3 py-2 rounded-lg bg-white border border-amber-400 font-bold text-xs outline-none"
+                                                                        />
+                                                                        <input
+                                                                            type="text"
+                                                                            placeholder="Datos / Dirección / Referencia"
+                                                                            value={editandoRutero.datos}
+                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, datos: e.target.value }))}
+                                                                            className="px-3 py-2 rounded-lg bg-white border border-amber-400 font-bold text-xs outline-none"
+                                                                        />
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={guardarEdicionClienteRutero}
+                                                                        className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase"
+                                                                    >
+                                                                        ✓ Guardar Cambios
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <div className="flex items-center gap-1.5">
+                                                                            <span className="inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded-lg bg-[#075E54] text-white text-[11px] font-black shrink-0">
+                                                                                #{c.ordenVisita}
+                                                                            </span>
+                                                                            <span className="text-sm font-black text-slate-900 truncate">{c.nombre}</span>
                                                                         </div>
-                                                                        <button type="button" onClick={() => descargarPdfNotaVenta(v)} className="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-black">PDF</button>
-                                                                        <button type="button" onClick={() => editarVentaNota(v)} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-black">Editar</button>
+
+                                                                        {(c.datos || c.telefono) && (
+                                                                            <div className="flex flex-wrap gap-2 mt-0.5 text-[11px] font-bold text-slate-500">
+                                                                                {c.datos && <span>📍 {c.datos}</span>}
+                                                                                {c.telefono && <span>📞 {c.telefono}</span>}
+                                                                            </div>
+                                                                        )}
+
+                                                                        {/* Media de Compra Semanal obtenida de coincidencias */}
+                                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                                            {c.semanasConCompra > 0 ? (
+                                                                                <>
+                                                                                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-[11px] font-black text-emerald-900">
+                                                                                        📊 Media semanal: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u./sem)
+                                                                                    </span>
+                                                                                    {c.mediaSemanalProd.p1 > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-900">165g: ~{c.mediaSemanalProd.p1}</span>}
+                                                                                    {c.mediaSemanalProd.p2 > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-black text-sky-900">340g: ~{c.mediaSemanalProd.p2}</span>}
+                                                                                    {c.mediaSemanalProd.p3 > 0 && <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-black text-purple-900">1/2L: ~{c.mediaSemanalProd.p3}</span>}
+                                                                                    <span className="text-[10px] font-bold text-slate-400">
+                                                                                        ({c.semanasConCompra} {c.semanasConCompra === 1 ? 'sem' : 'sems'} • últ. {c.ultimaFecha})
+                                                                                    </span>
+                                                                                </>
+                                                                            ) : (
+                                                                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-500">
+                                                                                    Media semanal: pendiente de registro en ruta
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <div className="flex items-center gap-1 shrink-0 ml-auto">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => moverClienteRutero(r.ruta.id, c.id, -1)}
+                                                                            disabled={c.ordenVisita === 1}
+                                                                            className="w-7 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 font-black text-xs flex items-center justify-center"
+                                                                            title="Subir en el orden de ruta"
+                                                                        >
+                                                                            ↑
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => moverClienteRutero(r.ruta.id, c.id, 1)}
+                                                                            disabled={c.ordenVisita === r.totalClientes}
+                                                                            className="w-7 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 font-black text-xs flex items-center justify-center"
+                                                                            title="Bajar en el orden de ruta"
+                                                                        >
+                                                                            ↓
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditandoRutero({
+                                                                                rutaId: r.ruta.id,
+                                                                                clienteId: c.id,
+                                                                                nombre: c.nombre || '',
+                                                                                telefono: c.telefono || '',
+                                                                                datos: c.datos || ''
+                                                                            })}
+                                                                            className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-black text-[11px]"
+                                                                            title="Editar nombre y datos"
+                                                                        >
+                                                                            ✏️
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => eliminarClienteRutero(r.ruta.id, c)}
+                                                                            className="px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-black text-[11px]"
+                                                                            title="Quitar cliente de esta ruta"
+                                                                        >
+                                                                            ✕
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setEditandoVentaId(null);
+                                                                                setFormNota(prev => ({
+                                                                                    ...prev,
+                                                                                    cliente: c.nombre,
+                                                                                    ruteroClienteId: c.id,
+                                                                                    ciudad: r.ruta.nombre
+                                                                                }));
+                                                                                setActiveTab('notaVenta');
+                                                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                                            }}
+                                                                            className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-xs active:scale-95"
+                                                                            title="Hacer Nota de Venta a este cliente"
+                                                                        >
+                                                                            ⚡ Vender
+                                                                        </button>
                                                                     </div>
                                                                 </div>
-                                                            ))}
+                                                            )}
                                                         </div>
-                                                    </div>
-                                                ))
-                                            )
+                                                    );
+                                                })}
+                                            </div>
                                         )}
                                     </div>
                                 </div>
