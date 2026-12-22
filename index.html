@@ -1147,36 +1147,89 @@ REGLAS CLAVE:
 - Si hay borrador pendiente y pide cambiar cantidad/precio/cliente → intent="modificar_borrador".
 - Si hay borrador pendiente y dice sí/grabar/confirmar → intent="confirmar". Si dice no/cancelar → intent="cancelar".`;
 
-        try {
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nMensaje actual de Andrés: "${texto}"` }] }],
-                    generationConfig: { responseMimeType: 'application/json', temperature: 0.35 }
-                })
-            });
-            if (!resp.ok) return null;
-            const data = await resp.json();
-            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!rawText) return null;
-            const parsed = JSON.parse(rawText);
-            if (!parsed || !parsed.intent) return null;
-            // Vincular con rutero si aplica
-            if (parsed.cliente && !esConsumidorFinal(parsed.cliente)) {
-                const match = buscarMejorClienteRutero({ cliente: parsed.cliente }, clientesRutero);
-                if (match) {
-                    parsed.cliente = match.nombre;
-                    parsed.clienteRutero = match;
+        const modelosGemini = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+        let ultimoError = '';
+
+        for (const modelo of modelosGemini) {
+            try {
+                const genCfg = { responseMimeType: 'application/json', temperature: 0.35 };
+                if (modelo.startsWith('gemini-2.5')) {
+                    genCfg.thinkingConfig = { thinkingBudget: 0 };
                 }
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(apiKey.trim())}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nMensaje actual de Andrés: "${texto}"` }] }],
+                        generationConfig: genCfg
+                    })
+                });
+                if (!resp.ok) {
+                    const errBody = await resp.json().catch(() => ({}));
+                    const errMsg = errBody?.error?.message || `HTTP ${resp.status}`;
+                    ultimoError = `${modelo}: ${errMsg}`;
+                    // Si la API key es inválida (400/403 API_KEY_INVALID), no seguir intentando otros modelos
+                    if (resp.status === 400 && /api\s*key/i.test(errMsg)) {
+                        return { errorGemini: `Clave API inválida (${errMsg}). Verifica que la copiaste completa desde Google AI Studio.` };
+                    }
+                    if (resp.status === 403) {
+                        return { errorGemini: `Clave sin permiso (${errMsg}).` };
+                    }
+                    continue;
+                }
+                const data = await resp.json();
+                const parts = data?.candidates?.[0]?.content?.parts || [];
+                const rawText = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('\n').trim()
+                    || parts.map(p => p.text || '').join('\n').trim();
+                if (!rawText) {
+                    ultimoError = `${modelo}: respuesta vacía`;
+                    continue;
+                }
+
+                // Extraer JSON limpiando posibles bloques ```json ... ```
+                let parsed = null;
+                try {
+                    const limpio = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+                    const firstBrace = limpio.indexOf('{');
+                    const lastBrace = limpio.lastIndexOf('}');
+                    const jsonStr = (firstBrace >= 0 && lastBrace > firstBrace) ? limpio.slice(firstBrace, lastBrace + 1) : limpio;
+                    parsed = JSON.parse(jsonStr);
+                } catch (parseErr) {
+                    // Si Gemini respondió texto natural en vez de JSON, devolverlo como conversación directa!
+                    return {
+                        intent: 'conversacion',
+                        respuesta: rawText.replace(/```[\s\S]*?```/g, '').trim(),
+                        textoOriginal: texto,
+                        viaGemini: true,
+                        modeloUsado: modelo
+                    };
+                }
+
+                if (!parsed || !parsed.intent) {
+                    if (parsed && parsed.respuesta) {
+                        return { intent: 'conversacion', respuesta: parsed.respuesta, textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+                    }
+                    continue;
+                }
+
+                // Vincular con rutero si aplica
+                if (parsed.cliente && !esConsumidorFinal(parsed.cliente)) {
+                    const match = buscarMejorClienteRutero({ cliente: parsed.cliente }, clientesRutero);
+                    if (match) {
+                        parsed.cliente = match.nombre;
+                        parsed.clienteRutero = match;
+                    }
+                }
+                parsed.textoOriginal = texto;
+                parsed.viaGemini = true;
+                parsed.modeloUsado = modelo;
+                return parsed;
+            } catch (e) {
+                ultimoError = `${modelo}: ${e.message || e}`;
+                continue;
             }
-            parsed.textoOriginal = texto;
-            parsed.viaGemini = true;
-            return parsed;
-        } catch (e) {
-            console.warn('Gemini fallback a motor local:', e);
-            return null;
         }
+        return { errorGemini: ultimoError || 'No se pudo conectar con Google Gemini.' };
     };
 
     const BACKUP_CONFIG = {
@@ -4483,8 +4536,14 @@ REGLAS CLAVE:
                 };
 
                 let parsed = null;
+                let errorGeminiDetalle = '';
                 if (geminiApiKey && geminiApiKey.trim().length > 15 && navigator.onLine) {
-                    parsed = await interpretarDictadoConGemini(texto, geminiApiKey.trim(), contexto);
+                    const resGem = await interpretarDictadoConGemini(texto, geminiApiKey.trim(), contexto);
+                    if (resGem && resGem.errorGemini) {
+                        errorGeminiDetalle = resGem.errorGemini;
+                    } else if (resGem) {
+                        parsed = resGem;
+                    }
                 }
                 if (!parsed) {
                     parsed = interpretarDictadoVozLocal(texto, contexto);
@@ -4974,12 +5033,14 @@ REGLAS CLAVE:
                     return;
                 }
 
-                // 11. NO ENTENDIDO (sugerencia amable + activar Gemini gratis para conversación 100% libre)
-                const msgNoEntendi = geminiApiKey
-                    ? 'No logré conectarme con Gemini en este momento y en modo local no reconocí la acción. Intenta repetirlo o revisa tu conexión.'
-                    : 'En modo local entiendo comandos de ventas, cargas, gastos, precios y consultas. Si quieres conversar libremente como con una persona sobre cualquier tema de tu ruta, toca el botón "✨ Activar IA Conversacional (Gratis)" arriba y pega tu clave gratuita de Google Gemini.';
+                // 11. NO ENTENDIDO (muestra diagnóstico exacto si Gemini dio error)
+                const msgNoEntendi = errorGeminiDetalle
+                    ? `⚠️ Gemini no pudo responder (${errorGeminiDetalle}). Revisa tu clave en el botón "✨ Gemini IA Activa" arriba o prueba nuevamente.`
+                    : (geminiApiKey
+                        ? 'No logré conectarme con Gemini en este momento (verifica tu señal) y en modo local no reconocí la acción.'
+                        : 'En modo local entiendo comandos de ventas, cargas, gastos, precios y consultas. Si quieres conversar libremente como con una persona sobre cualquier tema de tu ruta, toca el botón "✨ Activar IA Libre" arriba y pega tu clave gratuita de Google Gemini.');
                 agregarMensajeVoz('ia', msgNoEntendi);
-                hablarRespuestaVoz(geminiApiKey ? 'No te capté bien, repítemelo por favor.' : 'No te entendí esa frase en modo local. Si activas Gemini arriba podrás conversar conmigo totalmente libre.');
+                hablarRespuestaVoz(errorGeminiDetalle ? 'Hubo un problema con la clave de Gemini, revisa el aviso en pantalla.' : 'No te capté bien, repítemelo por favor.');
             } finally {
                 setProcesandoVoz(false);
             }
@@ -5220,6 +5281,23 @@ REGLAS CLAVE:
                                             >
                                                 🔑 Obtener Clave Gratis en Google AI Studio
                                             </a>
+                                            {geminiApiKey && (
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        mostrarAviso('⏳ Probando conexión con Gemini...');
+                                                        const testRes = await interpretarDictadoConGemini('Hola, confirma brevemente que estás conectado.', geminiApiKey.trim(), { fechaTrabajo: today });
+                                                        if (testRes && testRes.viaGemini) {
+                                                            mostrarAviso(`✅ Gemini conectado (${testRes.modeloUsado}): ${String(testRes.respuesta || 'Listo').slice(0, 80)}`);
+                                                        } else {
+                                                            setError(`Error Gemini: ${testRes?.errorGemini || 'No se pudo conectar'}`);
+                                                        }
+                                                    }}
+                                                    className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-[11px] uppercase shadow"
+                                                >
+                                                    🔌 Probar Conexión
+                                                </button>
+                                            )}
                                         </div>
                                         <div className="flex gap-2">
                                             <input
