@@ -532,23 +532,176 @@
         return out.join('').replace(/__MEDIO_LITRO__/g, 'medio litro');
     };
 
+    // Extrae fechas naturales habladas: "hoy", "mañana", "pasado mañana", "ayer", "lunes", "miércoles", "el 25", "25 de diciembre"
+    const extraerFechaDeFrase = (texto, fechaBaseIso) => {
+        const baseStr = fechaBaseIso || new Date().toISOString().split('T')[0];
+        const base = new Date(baseStr + 'T12:00:00');
+        const norm = normTxt(texto);
+        const fmtIso = (d) => d.toISOString().split('T')[0];
+        const diasNom = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+        const mesesMap = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
+
+        if (/\bpasado\s+manana\b/.test(norm)) {
+            const d = new Date(base); d.setDate(d.getDate() + 2);
+            return { fecha: fmtIso(d), etiqueta: `pasado mañana (${diasNom[d.getDay()]} ${fmtIso(d)})`, encontrada: true };
+        }
+        if (/\bmanana\b/.test(norm)) {
+            const d = new Date(base); d.setDate(d.getDate() + 1);
+            return { fecha: fmtIso(d), etiqueta: `mañana (${diasNom[d.getDay()]} ${fmtIso(d)})`, encontrada: true };
+        }
+        if (/\banteayer\b/.test(norm)) {
+            const d = new Date(base); d.setDate(d.getDate() - 2);
+            return { fecha: fmtIso(d), etiqueta: `anteayer (${diasNom[d.getDay()]} ${fmtIso(d)})`, encontrada: true };
+        }
+        if (/\bayer\b/.test(norm)) {
+            const d = new Date(base); d.setDate(d.getDate() - 1);
+            return { fecha: fmtIso(d), etiqueta: `ayer (${diasNom[d.getDay()]} ${fmtIso(d)})`, encontrada: true };
+        }
+        if (/\bhoy\b/.test(norm)) {
+            return { fecha: fmtIso(base), etiqueta: `hoy (${diasNom[base.getDay()]} ${fmtIso(base)})`, encontrada: true };
+        }
+
+        // Fecha explícita: "25 de diciembre" o "25/12"
+        const mMes = norm.match(/\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/);
+        if (mMes) {
+            const diaNum = parseInt(mMes[1], 10);
+            const mesIdx = mesesMap[mMes[2]];
+            if (diaNum >= 1 && diaNum <= 31 && mesIdx !== undefined) {
+                const d = new Date(base.getFullYear(), mesIdx, diaNum, 12, 0, 0);
+                return { fecha: fmtIso(d), etiqueta: `${diasNom[d.getDay()]} ${fmtIso(d)}`, encontrada: true };
+            }
+        }
+        const mSlash = String(texto || '').match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](20\d{2}))?\b/);
+        if (mSlash) {
+            const diaNum = parseInt(mSlash[1], 10);
+            const mesIdx = parseInt(mSlash[2], 10) - 1;
+            const anio = mSlash[3] ? parseInt(mSlash[3], 10) : base.getFullYear();
+            if (diaNum >= 1 && diaNum <= 31 && mesIdx >= 0 && mesIdx <= 11) {
+                const d = new Date(anio, mesIdx, diaNum, 12, 0, 0);
+                return { fecha: fmtIso(d), etiqueta: `${diasNom[d.getDay()]} ${fmtIso(d)}`, encontrada: true };
+            }
+        }
+
+        // Día de la semana: "para el lunes", "del miércoles", "el domingo"
+        const diasRegex = [
+            { idx: 0, reg: /\bdomingo\b/ },
+            { idx: 1, reg: /\blunes\b/ },
+            { idx: 2, reg: /\bmartes\b/ },
+            { idx: 3, reg: /\bmiercoles\b/ },
+            { idx: 4, reg: /\bjueves\b/ },
+            { idx: 5, reg: /\bviernes\b/ },
+            { idx: 6, reg: /\bsabado\b/ }
+        ];
+        for (const dr of diasRegex) {
+            if (dr.reg.test(norm)) {
+                const d = new Date(base);
+                let diff = (dr.idx - d.getDay() + 7) % 7;
+                if (diff === 0 && /\b(proximo|siguiente|que\s+viene)\b/.test(norm)) diff = 7;
+                d.setDate(d.getDate() + diff);
+                return { fecha: fmtIso(d), etiqueta: `${diasNom[d.getDay()]} ${fmtIso(d)}`, encontrada: true };
+            }
+        }
+
+        return { fecha: fmtIso(base), etiqueta: `hoy (${fmtIso(base)})`, encontrada: false };
+    };
+
+    // Extrae precios personalizados dictados por voz (ej: "en vez de 42 centavos a 40 centavos", "el pequeño a 40", "botella a 1 dólar")
+    const extraerPreciosDeFrase = (texto) => {
+        const res = { p1: null, p2: null, p3: null, encontrados: false };
+        if (!texto) return res;
+        const txt = normalizarNumerosHablados(texto);
+
+        const aDolares = (numStr, unidadStr = '') => {
+            const val = parseFloat(String(numStr).replace(',', '.'));
+            if (isNaN(val) || val <= 0) return null;
+            const u = String(unidadStr || '').toLowerCase();
+            if (/centav|ctv/.test(u)) return parseFloat((val / 100).toFixed(2));
+            if (/dolar/.test(u)) return parseFloat(val.toFixed(2));
+            // Si dice "a 40" o "a 80" (entero entre 10 y 99 sin punto) → son centavos
+            if (val >= 10 && val <= 99 && !String(numStr).includes('.') && !String(numStr).includes(',')) {
+                return parseFloat((val / 100).toFixed(2));
+            }
+            return parseFloat(val.toFixed(2));
+        };
+
+        // 1. Patrón "en vez de X (centavos) a Y (centavos)" o "de 42 a 40"
+        const regEnVez = /(?:en\s+vez\s+de|en\s+lugar\s+de|cambiale\s+de|cambia\s+de|de)\s+\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)?\s*(?:a|por|ponle\s+a|dejale\s+a|calculale\s+a)\s+\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)?/gi;
+        let m;
+        while ((m = regEnVez.exec(txt)) !== null) {
+            const orig = aDolares(m[1], m[2]);
+            const nuevo = aDolares(m[3], m[4] || m[2]);
+            if (orig && nuevo && nuevo > 0 && nuevo <= 5) {
+                if (Math.abs(orig - 0.42) <= 0.08) { res.p1 = nuevo; res.encontrados = true; }
+                else if (Math.abs(orig - 0.84) <= 0.12) { res.p2 = nuevo; res.encontrados = true; }
+                else if (Math.abs(orig - 1.04) <= 0.15) { res.p3 = nuevo; res.encontrados = true; }
+            }
+        }
+
+        // 2. Patrón directo por producto: "pequeño a 40 centavos", "165 a 0.40", "grandes a 80 centavos", "botella a 1 dolar"
+        const prodPats = [
+            { key: 'p1', reg: /\b(?:165\s*g?r?|pequenos?|pequenas?|chicos?|vasitos?|p1)\b[^.,;]{0,28}?\b(?:a|en|por|precio|cobra(?:le)?|calcula(?:le)?|deja(?:le)?)\s+\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)?/gi },
+            { key: 'p2', reg: /\b(?:340\s*g?r?|grandes?|medianos?|p2)\b[^.,;]{0,28}?\b(?:a|en|por|precio|cobra(?:le)?|calcula(?:le)?|deja(?:le)?)\s+\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)?/gi },
+            { key: 'p3', reg: /\b(?:botellas?|medio\s*litro|500\s*ml?|p3)\b[^.,;]{0,28}?\b(?:a|en|por|precio|cobra(?:le)?|calcula(?:le)?|deja(?:le)?)\s+\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)?/gi }
+        ];
+        prodPats.forEach(({ key, reg }) => {
+            let mp;
+            while ((mp = reg.exec(txt)) !== null) {
+                const nuevo = aDolares(mp[1], mp[2]);
+                if (nuevo && nuevo > 0 && nuevo <= 5) {
+                    res[key] = nuevo;
+                    res.encontrados = true;
+                }
+            }
+        });
+
+        // 3. Patrón de rebaja: "bájale 2 centavos al pequeño" / "descuento de 3 centavos en 340"
+        const mBaja = txt.match(/\b(?:baja(?:le)?|descuenta(?:le)?|rebaja(?:le)?|quita(?:le)?)\s+(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?)\s*(?:a|al|en|de)?\s*(?:los?\s+)?(165|pequenos?|chicos?|340|grandes?|botellas?|medio\s*litro)/i);
+        if (mBaja) {
+            const delta = parseFloat(mBaja[1].replace(',', '.')) / 100;
+            const cual = mBaja[3].toLowerCase();
+            if (/165|pequen|chic/.test(cual)) { res.p1 = parseFloat(Math.max(0.05, 0.42 - delta).toFixed(2)); res.encontrados = true; }
+            else if (/340|grand/.test(cual)) { res.p2 = parseFloat(Math.max(0.05, 0.84 - delta).toFixed(2)); res.encontrados = true; }
+            else if (/botell|medio/.test(cual)) { res.p3 = parseFloat(Math.max(0.05, 1.04 - delta).toFixed(2)); res.encontrados = true; }
+        }
+
+        // 4. Patrón genérico cuando solo menciona centavos nuevos sin decir el producto (ej: "cobrando a 40 centavos" → infiere el producto más cercano)
+        if (!res.encontrados) {
+            const mSolo = txt.match(/\b(?:calcula(?:le)?|cobra(?:le)?|deja(?:le)?|pon(?:le)?|precio)\s+(?:a|en)?\s*\$?(\d+(?:[\.,]\d{1,2})?)\s*(centavos?|ctvs?|dolares?|dolar)\b/i);
+            if (mSolo) {
+                const nuevo = aDolares(mSolo[1], mSolo[2]);
+                if (nuevo && nuevo > 0 && nuevo <= 2) {
+                    if (nuevo <= 0.60) { res.p1 = nuevo; res.encontrados = true; }
+                    else if (nuevo <= 0.94) { res.p2 = nuevo; res.encontrados = true; }
+                    else { res.p3 = nuevo; res.encontrados = true; }
+                }
+            }
+        }
+
+        return res;
+    };
+
     // Extrae cantidades de los 3 productos de un fragmento de texto (venta o devolución)
     const extraerCantidadesProductosTexto = (fragmento) => {
         const res = { p1: 0, p2: 0, p3: 0, encontrados: false };
         if (!fragmento) return res;
-        const txt = normalizarNumerosHablados(fragmento);
+        // Limpiar menciones de precios (ej. "en vez de 42 centavos a 40 centavos", "a 40 centavos") para que no se confundan con cantidades
+        const sinPrecios = normalizarNumerosHablados(fragmento)
+            .replace(/(?:en\s+vez\s+de|en\s+lugar\s+de)\s+\$?\d+(?:[\.,]\d{1,2})?\s*(?:centavos?|ctvs?|dolares?|dolar)?\s*(?:a|por)\s+\$?\d+(?:[\.,]\d{1,2})?\s*(?:centavos?|ctvs?|dolares?|dolar)?/gi, ' ')
+            .replace(/\b(?:a|por|en|precio\s+de?)\s+\$?\d+(?:[\.,]\d{1,2})?\s*(?:centavos?|ctvs?|dolares?|dolar)\b/gi, ' ')
+            .replace(/\b\d+(?:[\.,]\d{1,2})?\s*(?:centavos?|ctvs?|dolares?|dolar)\b/gi, ' ');
+        const txt = sinPrecios;
 
         const patronesP1 = [
-            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s*)?(?:avena\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|chicas?|vasitos?|p1)\b/gi,
-            /\b(?:vasos?\s*)?(?:de\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|vasitos?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s+)?(?:los?\s+|las?\s+)?(?:avena\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|chicas?|chiquitos?|vasitos?|p1)\b/gi,
+            /\b(?:vasos?\s*)?(?:de\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|chiquitos?|vasitos?)\s*(?:son|llevo|lleva|dame|pon|ponle|cargo|cargar|:)?\s*(\d+)\b/gi
         ];
         const patronesP2 = [
-            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s*)?(?:avena\s*)?(?:340\s*g?r?|grandes?|medianos?|p2)\b/gi,
-            /\b(?:vasos?\s*)?(?:de\s*)?(?:340\s*g?r?|grandes?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s+)?(?:los?\s+|las?\s+)?(?:avena\s*)?(?:340\s*g?r?|grandes?|medianos?|p2)\b/gi,
+            /\b(?:vasos?\s*)?(?:de\s*)?(?:340\s*g?r?|grandes?|medianos?)\s*(?:son|llevo|lleva|dame|pon|ponle|cargo|cargar|:)?\s*(\d+)\b/gi
         ];
         const patronesP3 = [
-            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:de\s*)?(?:botellas?\s*(?:de\s*)?(?:medio\s*litro|500\s*ml?)?|medio\s*litro|500\s*ml?|litros?|p3)\b/gi,
-            /\b(?:botellas?(?:\s*de\s*medio\s*litro)?|medio\s*litro|500\s*ml?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:de\s+)?(?:las?\s+)?(?:botellas?\s*(?:de\s*)?(?:medio\s*litro|500\s*ml?)?|botellitas?|medio\s*litro|500\s*ml?|litros?|p3)\b/gi,
+            /\b(?:botellas?(?:\s*de\s*medio\s*litro)?|botellitas?|medio\s*litro|500\s*ml?)\s*(?:son|llevo|lleva|dame|pon|ponle|cargo|cargar|:)?\s*(\d+)\b/gi
         ];
 
         const aplicar = (pats, key) => {
@@ -558,7 +711,7 @@
                 reg.lastIndex = 0;
                 while ((m = reg.exec(txt)) !== null) {
                     const n = parseInt(m[1], 10);
-                    if (!isNaN(n) && n >= 0 && n !== 165 && n !== 340 && n !== 500) {
+                    if (!isNaN(n) && n >= 0 && !(key === 'p1' && n === 165) && !(key === 'p2' && n === 340) && !(key === 'p3' && n === 500)) {
                         res[key] += n;
                         res.encontrados = true;
                         encontradoAqui = true;
@@ -635,9 +788,46 @@
     const interpretarDictadoVozLocal = (texto, contexto = {}) => {
         const raw = String(texto || '').trim();
         const norm = normTxt(raw);
-        const { borradorActual, clientesRutero = [] } = contexto;
+        const { borradorActual, clientesRutero = [], fechaTrabajo } = contexto;
+        const fechaBase = fechaTrabajo || new Date().toISOString().split('T')[0];
+        const infoFecha = extraerFechaDeFrase(raw, fechaBase);
 
         if (!norm) return { intent: 'desconocido', textoOriginal: raw };
+
+        // 0. Si el asistente estaba esperando cantidades de una carga (conversación multi-turno)
+        if (borradorActual && borradorActual.tipo === 'esperando_carga') {
+            if (/^(no|cancela|cancelar|borra|borrar|descarta|olvidalo)$/.test(norm)) {
+                return { intent: 'cancelar', textoOriginal: raw };
+            }
+            const cant = extraerCantidadesProductosTexto(raw);
+            if (cant.encontrados) {
+                const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
+                return {
+                    intent: 'carga',
+                    fecha: infoFecha.encontrada ? infoFecha.fecha : borradorActual.fecha,
+                    fechaEtiqueta: infoFecha.encontrada ? infoFecha.etiqueta : borradorActual.fechaEtiqueta,
+                    p1: cant.p1,
+                    p2: cant.p2,
+                    p3: cant.p3,
+                    ciudad: ciudadMatch || borradorActual.ciudad || '',
+                    textoOriginal: raw
+                };
+            }
+            // También acepta 2 o 3 números sueltos en orden (ej. "400, 200 y 20" → 165g, 340g, 1/2L)
+            const nums = (normalizarNumerosHablados(raw).match(/\b\d+\b/g) || []).map(x => parseInt(x, 10)).filter(n => n !== 165 && n !== 340 && n !== 500);
+            if (nums.length >= 1 && nums.length <= 3) {
+                return {
+                    intent: 'carga',
+                    fecha: borradorActual.fecha,
+                    fechaEtiqueta: borradorActual.fechaEtiqueta,
+                    p1: nums[0] || 0,
+                    p2: nums[1] || 0,
+                    p3: nums[2] || 0,
+                    ciudad: borradorActual.ciudad || '',
+                    textoOriginal: raw
+                };
+            }
+        }
 
         // 1. Confirmación / Cancelación si hay borrador pendiente
         if (borradorActual) {
@@ -651,7 +841,21 @@
             }
         }
 
-        // 2. Consultas en tiempo real sobre TODO lo referente a la venta
+        // 1b. CAMBIO DE PRECIO EN TIEMPO REAL sobre borrador activo (ej. "a este cliente calcúlale en vez de 42 centavos a 40 centavos")
+        if (borradorActual && borradorActual.tipo === 'visita_venta') {
+            const preciosCambio = extraerPreciosDeFrase(raw);
+            const cantExtra = extraerCantidadesProductosTexto(raw);
+            if (preciosCambio.encontrados && !cantExtra.encontrados) {
+                return {
+                    intent: 'modificar_borrador',
+                    modo: 'precio',
+                    precios: { p1: preciosCambio.p1, p2: preciosCambio.p2, p3: preciosCambio.p3 },
+                    textoOriginal: raw
+                };
+            }
+        }
+
+        // 2. Consultas en tiempo real sobre TODO lo referente a la venta y la aplicación
         const detectarPeriodo = (txtNorm) => {
             if (/\b(mes|mensual)\b/.test(txtNorm)) return 'mes';
             if (/\b(semana|semanal)\b/.test(txtNorm)) return 'semana';
@@ -659,9 +863,15 @@
             return 'hoy';
         };
         if (/\b(cuanto\s+(?:me\s+)?falta|que\s+(?:me\s+)?queda|cuanto\s+(?:me\s+)?queda|saldo|cuanto\s+sobra|que\s+sobra|cuanto\s+hay\s+en\s+el\s+camion|inventario)\b/.test(norm)) {
-            return { intent: 'consulta_restante', textoOriginal: raw };
+            return { intent: 'consulta_restante', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
         }
-        if (/\b(utilidad|ganancia|ganancias|cuanto\s+gane|cuanto\s+ganamos|cuanto\s+he\s+ganado|margen)\b/.test(norm)) {
+        if (/\b(que\s+carga\s+(?:tengo|hay|tenemos)|cuanto\s+(?:cargue|cargue|hay\s+cargado|esta\s+cargado)|ver\s+la?\s*carga|consulta(?:r)?\s+carga)\b/.test(norm)) {
+            return { intent: 'consulta_carga', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
+        }
+        if (/\b(cuantas\s+visitas|a\s+que\s+clientes\s+(?:he\s+vendido|vendi|visite)|a\s+quien(?:es)?\s+(?:he\s+vendido|vendi|visite)|lista\s+de\s+ventas\s+de\s+hoy)\b/.test(norm)) {
+            return { intent: 'consulta_visitas_hoy', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
+        }
+        if (/\b(utilidad|ganancia|ganancias|cuanto\s+gane|cuanto\s+ganamos|cuanto\s+he\s+ganado|cuanto\s+estoy\s+ganando|cuanto\s+va\s+de\s+ganancia|margen)\b/.test(norm)) {
             return { intent: 'consulta_utilidad', periodo: detectarPeriodo(norm), textoOriginal: raw };
         }
         if (/\b(mejores\s+clientes|top\s+clientes|quien\s+compra\s+mas|clientes\s+que\s+mas\s+compran|ranking)\b/.test(norm)) {
@@ -673,13 +883,13 @@
         if (/\b(cuanto\s+(?:he\s+)?gast\w*|total\s+de\s+gastos|cuantos\s+gastos|gastos\s+de)\b/.test(norm)) {
             return { intent: 'consulta_gastos', periodo: detectarPeriodo(norm), textoOriginal: raw };
         }
-        if (/\b(precio|cuanto\s+cuesta|cuanto\s+vale|a\s+como\s+(?:esta|vendo|sale))\b/.test(norm)) {
+        if (/\b(precio|cuanto\s+cuesta|cuanto\s+vale|a\s+como\s+(?:esta|vendo|sale))\b/.test(norm) && !extraerPreciosDeFrase(raw).encontrados) {
             return { intent: 'consulta_precios', textoOriginal: raw };
         }
         if (/\b(cuantos\s+(?:vasos|pequenos|chicos|grandes|botellas|de\s+165|de\s+340|de\s+medio)|detalle\s+por\s+producto|ventas\s+por\s+producto)\b/.test(norm)) {
             return { intent: 'consulta_productos', periodo: detectarPeriodo(norm), textoOriginal: raw };
         }
-        if (/\b(cuanto\s+(?:llevo|he\s+vendido|vendi|vendimos)|resumen\s+del?\s*(?:dia|semana|mes)|total\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes)|ventas\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes)|como\s+vamos)\b/.test(norm)) {
+        if (/\b(cuanto\s+(?:va\s+vendido|se\s+ha\s+vendido|va\s+de\s+venta|vamos\s+vendiendo|llevo|llevamos|he\s+vendido|ha\s+vendido|vendi|vendimos)|resumen\s+del?\s*(?:dia|semana|mes)|total\s+(?:vendido|de\s+ventas|de\s+(?:hoy|ayer|la\s+semana|el\s+mes))|ventas\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes)|como\s+(?:vamos|van\s+las\s+ventas))\b/.test(norm)) {
             const per = detectarPeriodo(norm);
             return { intent: per === 'hoy' ? 'consulta_resumen' : 'consulta_ventas_periodo', periodo: per, textoOriginal: raw };
         }
@@ -700,18 +910,19 @@
             if (!desc) desc = 'Gasto de ruta';
             desc = desc.charAt(0).toUpperCase() + desc.slice(1);
             if (monto > 0) {
-                return { intent: 'gasto', descripcion: desc, monto: parseFloat(monto.toFixed(2)), textoOriginal: raw };
+                return { intent: 'gasto', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, descripcion: desc, monto: parseFloat(monto.toFixed(2)), textoOriginal: raw };
             }
         }
 
-        // 4. Carga del camión (ej: "cargo hoy 400 pequeños, 200 grandes y 20 botellas")
+        // 4. Carga del camión para CUALQUIER DÍA (hoy, mañana, lunes, 25 de diciembre, etc.)
         if (/\b(carga|cargo|cargue|cargar|salgo\s+con|salimos\s+con|iniciar\s+ruta|inicio\s+con|llevo\s+en\s+el\s+camion|camion\s+con)\b/.test(norm)) {
             const cant = extraerCantidadesProductosTexto(raw);
+            const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
             if (cant.encontrados) {
-                // Detectar si menciona ciudad/pueblo
-                const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
                 return {
                     intent: 'carga',
+                    fecha: infoFecha.fecha,
+                    fechaEtiqueta: infoFecha.etiqueta,
                     p1: cant.p1,
                     p2: cant.p2,
                     p3: cant.p3,
@@ -719,9 +930,17 @@
                     textoOriginal: raw
                 };
             }
+            // Si pidió registrar la carga (ej. "registra la carga de mañana") pero aún no dijo las cantidades → preguntar conversacionalmente!
+            return {
+                intent: 'iniciar_carga',
+                fecha: infoFecha.fecha,
+                fechaEtiqueta: infoFecha.etiqueta,
+                ciudad: ciudadMatch || '',
+                textoOriginal: raw
+            };
         }
 
-        // 5. Modificación de borrador activo ("ponle 5 más de 165", "cambia grandes a 20", "agrega 2 devoluciones de 165", "cliente ...")
+        // 5. Modificación de borrador activo (cantidades, devoluciones, cliente o precios)
         if (borradorActual && borradorActual.tipo === 'visita_venta') {
             const { cliente: cliMencionado } = extraerClienteDeFrase(raw, clientesRutero);
             const esNuevaVisitaExplicita = /\b(visita\s+a|venta\s+a|solo\s+devolucion\s+en)\b/.test(norm) || (cliMencionado && normTxt(cliMencionado) !== normTxt(borradorActual.cliente));
@@ -734,21 +953,23 @@
                 }
             }
             if (!esNuevaVisitaExplicita) {
+                const preciosCambio = extraerPreciosDeFrase(raw);
                 const esSuma = /\b(mas|agrega|agregale|suma|sumale|ponle\s+\d+\s+mas|aumenta|aumentale)\b/.test(norm);
                 const esResta = /\b(menos|quita|quitale|resta|restale|baja|bajale)\b/.test(norm);
-                const esCambio = /\b(cambia|cambiar|corrige|corregir|en\s+vez\s+de|pon|ponle|actualiza|modifica)\b/.test(norm);
+                const esCambio = /\b(cambia|cambiar|corrige|corregir|en\s+vez\s+de|pon|ponle|actualiza|modifica|calcula|calculale|cobra|cobrale|deja|dejale)\b/.test(norm);
                 const esSoloDev = /\b(devolucion|devoluciones|devolvio|devuelve|reposicion|caducado|caducados|cambio)\b/.test(norm);
 
-                if (esSuma || esResta || esCambio || esSoloDev) {
+                if (esSuma || esResta || esCambio || esSoloDev || preciosCambio.encontrados) {
                     const cant = extraerCantidadesProductosTexto(raw);
-                    if (cant.encontrados) {
+                    if (cant.encontrados || preciosCambio.encontrados) {
                         return {
                             intent: 'modificar_borrador',
-                            modo: esResta ? 'restar' : (esSuma ? 'sumar' : 'fijar'),
+                            modo: !cant.encontrados && preciosCambio.encontrados ? 'precio' : (esResta ? 'restar' : (esSuma ? 'sumar' : 'fijar')),
                             esDevolucion: esSoloDev,
                             p1: cant.p1,
                             p2: cant.p2,
                             p3: cant.p3,
+                            precios: preciosCambio.encontrados ? { p1: preciosCambio.p1, p2: preciosCambio.p2, p3: preciosCambio.p3 } : null,
                             textoOriginal: raw
                         };
                     }
@@ -756,7 +977,7 @@
             }
         }
 
-        // 6. Visita / Venta + Devoluciones (o Visita sin venta)
+        // 6. Visita / Venta + Devoluciones + Precios personalizados (o Visita sin venta)
         const esSinVenta = /\b(sin\s+venta|no\s+compro|cerrado|cerrada|no\s+hubo\s+venta|no\s+llevo|no\s+quiso|solo\s+visita)\b/.test(norm);
         const rawSinAcentos = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         const regexSplitDev = /\b(con\s+devolucion(?:es)?|devolucion(?:es)?|me\s+devolvio|devolvio|devuelve|reposicion(?:es)?|repuse|caducados?|cambios?\s+por\s+caducado)\b/i;
@@ -775,7 +996,6 @@
             } else {
                 ventaCant = extraerCantidadesProductosTexto(parteAntes);
                 devCant = extraerCantidadesProductosTexto(parteDespues);
-                // Caso español natural: "... y 2 devoluciones de 165" donde el número queda justo antes de la palabra "devoluciones"
                 if (!devCant.encontrados) {
                     const mNumAntes = parteAntes.match(/(\d+|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)\s*$/i);
                     if (mNumAntes) {
@@ -790,17 +1010,25 @@
             ventaCant = extraerCantidadesProductosTexto(rawSinAcentos);
         }
 
+        const preciosVenta = extraerPreciosDeFrase(raw);
         const { cliente, clienteRutero } = extraerClienteDeFrase(raw, clientesRutero);
         const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
 
         if (ventaCant.encontrados || devCant.encontrados || (esSinVenta && cliente)) {
             return {
                 intent: 'visita_venta',
+                fecha: infoFecha.encontrada ? infoFecha.fecha : fechaBase,
+                fechaEtiqueta: infoFecha.etiqueta,
                 cliente: cliente || 'Consumidor Final',
                 clienteRutero,
                 ciudad: ciudadMatch || '',
                 venta: { p1: ventaCant.p1, p2: ventaCant.p2, p3: ventaCant.p3 },
                 devoluciones: { p1: devCant.p1, p2: devCant.p2, p3: devCant.p3 },
+                precios: {
+                    p1: preciosVenta.p1 || 0.42,
+                    p2: preciosVenta.p2 || 0.84,
+                    p3: preciosVenta.p3 || 1.04
+                },
                 esSinVenta: esSinVenta && !ventaCant.encontrados && !devCant.encontrados,
                 textoOriginal: raw
             };
@@ -812,10 +1040,12 @@
     // Motor IA Gemini (Opcional): si el usuario configura su API Key gratuita de Google Gemini
     const interpretarDictadoConGemini = async (texto, apiKey, contexto = {}) => {
         if (!apiKey) return null;
-        const { clientesRutero = [], borradorActual = null, resumenCamion = null } = contexto;
+        const { clientesRutero = [], borradorActual = null, resumenCamion = null, fechaTrabajo } = contexto;
+        const hoyIso = fechaTrabajo || new Date().toISOString().split('T')[0];
         const nombresClientes = clientesRutero.slice(0, 40).map(c => c.nombre).join(', ');
         const systemPrompt = `Eres el asistente de voz IA de Andrés Cárdenas, distribuidor de Avena Polaca en Ecuador.
-Productos oficiales:
+Fecha de hoy: ${hoyIso}.
+Productos oficiales (precio por defecto):
 - p1: Vaso 165g (pequeño/chico) = $0.42
 - p2: Vaso 340g (grande) = $0.84
 - p3: Botella 1/2 Litro (500ml/botella) = $1.04
@@ -826,24 +1056,26 @@ Saldo actual en camión: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin 
 
 Interpreta lo que dictó el usuario y devuelve ÚNICAMENTE un JSON válido con esta estructura:
 {
-  "intent": "visita_venta" | "carga" | "confirmar" | "cancelar" | "modificar_borrador" | "consulta_restante" | "consulta_resumen" | "consulta_siguiente" | "consulta_cliente" | "gasto" | "desconocido",
+  "intent": "visita_venta" | "carga" | "iniciar_carga" | "confirmar" | "cancelar" | "modificar_borrador" | "consulta_restante" | "consulta_resumen" | "consulta_utilidad" | "consulta_ventas_periodo" | "consulta_devoluciones" | "consulta_gastos" | "consulta_top_clientes" | "consulta_productos" | "consulta_precios" | "consulta_carga" | "consulta_visitas_hoy" | "consulta_siguiente" | "consulta_cliente" | "gasto" | "desconocido",
+  "fecha": "YYYY-MM-DD (calcula si dice hoy, mañana, ayer o un día de la semana)",
+  "periodo": "hoy" | "ayer" | "semana" | "mes",
   "cliente": "nombre exacto del cliente o 'Consumidor Final'",
   "ciudad": "ciudad si la menciona o ''",
   "venta": { "p1": 0, "p2": 0, "p3": 0 },
   "devoluciones": { "p1": 0, "p2": 0, "p3": 0 },
+  "precios": { "p1": null, "p2": null, "p3": null },
   "esSinVenta": false,
   "p1": 0, "p2": 0, "p3": 0,
-  "modo": "fijar" | "sumar" | "restar" | "cliente",
+  "modo": "fijar" | "sumar" | "restar" | "cliente" | "precio",
   "esDevolucion": false,
   "descripcion": "",
   "monto": 0
 }
 Reglas:
-- Si menciona "cargo", "cargué", "salgo con", usa intent="carga" con p1, p2, p3.
-- Si menciona venta, visita, devolución o reposición a un cliente, usa intent="visita_venta" con venta y devoluciones.
-- Si dice que no compró / cerrado, esSinVenta=true.
-- Si hay borradorActual y pide confirmar ("sí", "graba", "listo"), intent="confirmar".
-- Si pregunta cuánto falta por vender o qué queda, intent="consulta_restante".`;
+- Si pide registrar carga para hoy/mañana/cualquier día SIN dar cantidades todavía, usa intent="iniciar_carga" con "fecha".
+- Si da carga CON cantidades, usa intent="carga" con "fecha", p1, p2, p3.
+- Si pide cambiar precio de un producto en el borrador actual (ej. "en vez de 42 centavos a 40 centavos"), usa intent="modificar_borrador", modo="precio", precios={"p1":0.40}.
+- Si pregunta cuánto va vendido o utilidad, usa consulta_resumen / consulta_utilidad.`;
 
         try {
             const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
@@ -3847,13 +4079,13 @@ Reglas:
         // Guarda una visita/venta/devolución dictada por voz directamente en Firebase + localStorage y actualiza el rutero si es cliente nuevo
         const confirmarYGuardarBorradorVoz = async (borradorParam = null) => {
             const b = borradorParam || borradorVoz;
-            if (!b) return;
-            const fechaTrabajo = formNota.fecha || today;
+            if (!b || b.tipo === 'esperando_carga') return;
+            const fechaTrabajo = b.fecha || formNota.fecha || today;
             const rutaDia = obtenerRutaPorFecha(fechaTrabajo);
             const horaExacta = b.hora || new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             const horaCorta = horaExacta.slice(0, 5);
 
-            // CASO A: CARGA DEL CAMIÓN
+            // CASO A: CARGA DEL CAMIÓN (PARA HOY, MAÑANA O CUALQUIER DÍA)
             if (b.tipo === 'carga') {
                 const q1 = parseInt(b.p1) || 0;
                 const q2 = parseInt(b.p2) || 0;
@@ -3883,20 +4115,26 @@ Reglas:
                     updatedAt: new Date().toISOString()
                 };
                 try {
-                    if (window.appDb && window.appId && window.FB) {
+                    if (navigator.onLine && window.appDb && window.appId && window.FB) {
                         const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos');
                         await FB.addDoc(colRef, payload);
                     } else {
                         setCargas(prev => [{ id: 'carga_' + Date.now(), ...payload }, ...prev]);
+                        encolarOperacionOffline('despachos', payload);
                     }
                     setBorradorVoz(null);
-                    const rest = construirTextoRestanteCamion({ p1: 0, p2: 0, p3: 0 }, { p1: q1, p2: q2, p3: q3 });
-                    const respTxt = `✅ Carga registrada a las ${horaCorta}: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalUnids} u. • Meta de venta $${valorVentaEsperado.toFixed(2)}). ${rest.frase}`;
+                    const esHoy = fechaTrabajo === (formNota.fecha || today);
+                    const etiqF = b.fechaEtiqueta || fechaTrabajo;
+                    const rest = esHoy ? construirTextoRestanteCamion({ p1: 0, p2: 0, p3: 0 }, { p1: q1, p2: q2, p3: q3 }) : null;
+                    const respTxt = `✅ Carga registrada para ${etiqF} (${rutaDia.dia}): ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalUnids} u. • Meta de venta $${valorVentaEsperado.toFixed(2)}).${rest ? ' ' + rest.frase : ''}`;
                     agregarMensajeVoz('ia', respTxt, { tipoTarjeta: 'carga_guardada', monto: valorVentaEsperado, restante: rest });
-                    hablarRespuestaVoz(`Carga registrada. Total ${totalUnids} unidades, meta de venta ${valorVentaEsperado.toFixed(2)} dólares. ¡Buena ruta!`);
-                    mostrarAviso(`✓ Carga por voz grabada: ${totalUnids} u. ($${valorVentaEsperado.toFixed(2)})`);
+                    hablarRespuestaVoz(`Carga para ${etiqF} registrada. Total ${totalUnids} unidades, meta de venta ${valorVentaEsperado.toFixed(2)} dólares.`);
+                    mostrarAviso(`✓ Carga grabada (${fechaTrabajo}): ${totalUnids} u. ($${valorVentaEsperado.toFixed(2)})`);
                 } catch(e) {
-                    setError("Error al guardar carga por voz: " + (e.message || e));
+                    setCargas(prev => [{ id: 'carga_' + Date.now(), ...payload }, ...prev]);
+                    encolarOperacionOffline('despachos', payload);
+                    setBorradorVoz(null);
+                    mostrarAviso(`✓ Carga guardada en local (${fechaTrabajo}) • se sincronizará al volver señal`);
                 }
                 return;
             }
@@ -4007,15 +4245,21 @@ Reglas:
                     return;
                 }
 
-                // Venta normal (con o sin devoluciones) o Visita sin venta (para registrar hora de ruta)
+                // Venta normal (con o sin devoluciones y respetando precios personalizados por voz) o Visita sin venta
+                const preciosFinal = {
+                    p1: (b.precios && b.precios.p1) ? parseFloat(b.precios.p1) : 0.42,
+                    p2: (b.precios && b.precios.p2) ? parseFloat(b.precios.p2) : 0.84,
+                    p3: (b.precios && b.precios.p3) ? parseFloat(b.precios.p3) : 1.04
+                };
                 const itemsProcesados = PRODUCTOS_POLACA.map(p => {
                     const q = p.id === 'p1' ? v1 : (p.id === 'p2' ? v2 : v3);
+                    const pvdUsado = preciosFinal[p.id] || p.pvd;
                     return {
                         id: p.id, codigo: p.codigo, nombre: p.nombre, nombreCorto: p.nombreCorto, peso: p.peso,
-                        costo: p.costo, pvd: p.pvd, q,
-                        subtotal: parseFloat((q * p.pvd).toFixed(2)),
+                        costo: p.costo, pvd: pvdUsado, q,
+                        subtotal: parseFloat((q * pvdUsado).toFixed(2)),
                         subtotalCosto: parseFloat((q * p.costo).toFixed(2)),
-                        utilidad: parseFloat(((p.pvd - p.costo) * q).toFixed(2))
+                        utilidad: parseFloat(((pvdUsado - p.costo) * q).toFixed(2))
                     };
                 }).filter(it => it.q > 0);
 
@@ -4112,6 +4356,7 @@ Reglas:
                 const contexto = {
                     borradorActual: borradorVoz,
                     clientesRutero: todosClientesParaVoz,
+                    fechaTrabajo: formNota.fecha || today,
                     resumenCamion: {
                         cargado: resumenCargaVsVentaDia.cargado,
                         vendido: resumenCargaVsVentaDia.vendido,
@@ -4264,6 +4509,45 @@ Reglas:
                     return;
                 }
 
+                // 4i. CONSULTA: CARGA REGISTRADA PARA HOY, MAÑANA O CUALQUIER FECHA
+                if (parsed.intent === 'consulta_carga') {
+                    const fBusq = parsed.fecha || formNota.fecha || today;
+                    const etiqF = parsed.fechaEtiqueta || fBusq;
+                    const cargasF = (cargas || []).filter(c => (c.fecha || '') === fBusq);
+                    if (cargasF.length === 0) {
+                        const msg = `🚚 No hay carga registrada para ${etiqF}. Puedes decirme: "Registra la carga de ${etiqF}" o dictar directamente las cantidades.`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`No tienes carga registrada para ${etiqF}. Si deseas registrarla, dime las cantidades.`);
+                        return;
+                    }
+                    let c1 = 0, c2 = 0, c3 = 0;
+                    cargasF.forEach(c => { c1 += parseInt(c.p1) || 0; c2 += parseInt(c.p2) || 0; c3 += parseInt(c.p3) || 0; });
+                    const tot = c1 + c2 + c3;
+                    const meta = parseFloat(((c1 * 0.42) + (c2 * 0.84) + (c3 * 1.04)).toFixed(2));
+                    const msg = `🚚 Carga para ${etiqF}: ${c1} de 165g, ${c2} de 340g y ${c3} botellas (${tot} u. • Meta de venta $${meta.toFixed(2)}).`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Para ${etiqF} tienes cargados ${c1} pequeños, ${c2} grandes y ${c3} botellas. Total ${tot} unidades, meta ${meta.toFixed(2)} dólares.`);
+                    return;
+                }
+
+                // 4j. CONSULTA: VISITAS / CLIENTES VENDIDOS EN UNA FECHA
+                if (parsed.intent === 'consulta_visitas_hoy') {
+                    const fBusq = parsed.fecha || formNota.fecha || today;
+                    const notasF = ordenarPorIngreso((ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === fBusq));
+                    if (notasF.length === 0) {
+                        const msg = `📋 Todavía no hay visitas registradas para ${parsed.fechaEtiqueta || fBusq}.`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`Todavía no hay visitas registradas para ${parsed.fechaEtiqueta || fBusq}.`);
+                        return;
+                    }
+                    const totF = parseFloat(notasF.reduce((a, v) => a + (Number(v.totalMonto) || 0), 0).toFixed(2));
+                    const detalleLista = notasF.slice(-8).map((v, i) => `${i + 1}. ${v.cliente} (${horaDeIngreso(v).slice(0, 5)}): $${Number(v.totalMonto).toFixed(2)} (${v.totalUnidades} u.)`).join('\n');
+                    const msg = `📋 Visitas del ${fBusq} (${notasF.length} clientes • Total $${totF.toFixed(2)}):\n${detalleLista}`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Llevas ${notasF.length} visitas por un total de ${totF.toFixed(2)} dólares. Las últimas fueron: ${notasF.slice(-3).map(v => `${v.cliente} con ${Number(v.totalMonto).toFixed(2)} dólares`).join(', ')}.`);
+                    return;
+                }
+
                 // 5. CONSULTA: QUIÉN SIGUE EN LA RUTA
                 if (parsed.intent === 'consulta_siguiente') {
                     const rutaActivaId = obtenerRutaPorFecha(formNota.fecha || today).id;
@@ -4313,8 +4597,28 @@ Reglas:
                     return;
                 }
 
-                // 7. CARGA DEL CAMIÓN
+                // 7a. INICIAR CARGA CONVERSACIONAL (cuando pide registrar carga de hoy/mañana/cualquier día sin decir aún las cantidades)
+                if (parsed.intent === 'iniciar_carga') {
+                    const fCarga = parsed.fecha || formNota.fecha || today;
+                    const etiqF = parsed.fechaEtiqueta || fCarga;
+                    const rutaF = obtenerRutaPorFecha(fCarga);
+                    setBorradorVoz({
+                        tipo: 'esperando_carga',
+                        fecha: fCarga,
+                        fechaEtiqueta: etiqF,
+                        ciudad: parsed.ciudad || rutaF.nombre || '',
+                        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    });
+                    const msg = `🚚 ¡Listo! Vamos a registrar la carga para ${etiqF} (${rutaF.dia}: ${rutaF.nombre}). Dime cuántos vasos de 165g, cuántos de 340g y cuántas botellas de medio litro vas a cargar (por ejemplo: "400 pequeños, 200 grandes y 20 botellas").`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Perfecto, vamos a registrar la carga para ${etiqF}. Dime cuántos vasos pequeños, grandes y botellas vas a cargar.`);
+                    return;
+                }
+
+                // 7. CARGA DEL CAMIÓN (PARA HOY, MAÑANA O CUALQUIER DÍA)
                 if (parsed.intent === 'carga') {
+                    const fCarga = parsed.fecha || formNota.fecha || today;
+                    const etiqF = parsed.fechaEtiqueta || fCarga;
                     const q1 = parseInt(parsed.p1) || 0;
                     const q2 = parseInt(parsed.p2) || 0;
                     const q3 = parseInt(parsed.p3) || 0;
@@ -4322,6 +4626,8 @@ Reglas:
                     const valEsp = parseFloat(((q1 * 0.42) + (q2 * 0.84) + (q3 * 1.04)).toFixed(2));
                     const nuevoBorrador = {
                         tipo: 'carga',
+                        fecha: fCarga,
+                        fechaEtiqueta: etiqF,
                         p1: q1, p2: q2, p3: q3,
                         ciudad: parsed.ciudad || '',
                         totalUnidades: totalU,
@@ -4332,9 +4638,9 @@ Reglas:
                         await confirmarYGuardarBorradorVoz(nuevoBorrador);
                     } else {
                         setBorradorVoz(nuevoBorrador);
-                        const msg = `🚚 Entendido, carga de hoy: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalU} u. • Meta $${valEsp.toFixed(2)}). ¿Confirmas para registrar? Di "Sí" o "Grabar".`;
+                        const msg = `🚚 Entendido, carga para ${etiqF}: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalU} u. • Meta $${valEsp.toFixed(2)}). ¿Confirmas para registrar? Di "Sí" o "Grabar".`;
                         agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_carga', borrador: nuevoBorrador });
-                        hablarRespuestaVoz(`Carga de ${q1} pequeños, ${q2} grandes y ${q3} botellas. Total ${totalU} unidades. ¿Confirmas para guardar?`);
+                        hablarRespuestaVoz(`Carga para ${etiqF}: ${q1} pequeños, ${q2} grandes y ${q3} botellas. Total ${totalU} unidades. ¿Confirmas para guardar?`);
                     }
                     return;
                 }
@@ -4343,6 +4649,8 @@ Reglas:
                 if (parsed.intent === 'gasto') {
                     const nuevoBorrador = {
                         tipo: 'gasto',
+                        fecha: parsed.fecha || formNota.fecha || today,
+                        fechaEtiqueta: parsed.fechaEtiqueta || '',
                         descripcion: parsed.descripcion || 'Gasto de ruta',
                         monto: parsed.monto || 0,
                         hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -4358,41 +4666,53 @@ Reglas:
                     return;
                 }
 
-                // 9. MODIFICAR BORRADOR ACTIVO
+                // 9. MODIFICAR BORRADOR ACTIVO (CANTIDADES, DEVOLUCIONES, CLIENTE O PRECIOS EN TIEMPO REAL)
                 if (parsed.intent === 'modificar_borrador' && borradorVoz && borradorVoz.tipo === 'visita_venta') {
                     const act = {
                         ...borradorVoz,
                         venta: { ...(borradorVoz.venta || { p1: 0, p2: 0, p3: 0 }) },
-                        devoluciones: { ...(borradorVoz.devoluciones || { p1: 0, p2: 0, p3: 0 }) }
+                        devoluciones: { ...(borradorVoz.devoluciones || { p1: 0, p2: 0, p3: 0 }) },
+                        precios: { p1: 0.42, p2: 0.84, p3: 1.04, ...(borradorVoz.precios || {}) }
                     };
                     if (parsed.modo === 'cliente' && parsed.cliente) {
                         act.cliente = parsed.cliente;
                         act.ruteroClienteId = parsed.clienteRutero?.id || null;
                     } else {
-                        const target = parsed.esDevolucion ? act.devoluciones : act.venta;
-                        ['p1', 'p2', 'p3'].forEach(k => {
-                            const val = parseInt(parsed[k]) || 0;
-                            if (val > 0) {
-                                if (parsed.modo === 'sumar') target[k] = (target[k] || 0) + val;
-                                else if (parsed.modo === 'restar') target[k] = Math.max(0, (target[k] || 0) - val);
-                                else target[k] = val;
-                            }
-                        });
+                        if (parsed.precios) {
+                            if (parsed.precios.p1) act.precios.p1 = parseFloat(parsed.precios.p1);
+                            if (parsed.precios.p2) act.precios.p2 = parseFloat(parsed.precios.p2);
+                            if (parsed.precios.p3) act.precios.p3 = parseFloat(parsed.precios.p3);
+                        }
+                        if (parsed.modo !== 'precio') {
+                            const target = parsed.esDevolucion ? act.devoluciones : act.venta;
+                            ['p1', 'p2', 'p3'].forEach(k => {
+                                const val = parseInt(parsed[k]) || 0;
+                                if (val > 0) {
+                                    if (parsed.modo === 'sumar') target[k] = (target[k] || 0) + val;
+                                    else if (parsed.modo === 'restar') target[k] = Math.max(0, (target[k] || 0) - val);
+                                    else target[k] = val;
+                                }
+                            });
+                        }
                     }
-                    const montoNuevo = parseFloat(((act.venta.p1 * 0.42) + (act.venta.p2 * 0.84) + (act.venta.p3 * 1.04)).toFixed(2));
+                    const montoNuevo = parseFloat(((act.venta.p1 * act.precios.p1) + (act.venta.p2 * act.precios.p2) + (act.venta.p3 * act.precios.p3)).toFixed(2));
                     const unidsNuevo = act.venta.p1 + act.venta.p2 + act.venta.p3;
                     const devNuevo = act.devoluciones.p1 + act.devoluciones.p2 + act.devoluciones.p3;
                     act.totalMonto = montoNuevo;
                     act.totalUnidades = unidsNuevo;
                     act.totalDevUnidades = devNuevo;
                     setBorradorVoz(act);
-                    const msg = `✏️ Actualizado ${act.cliente}: ${act.venta.p1} de 165g, ${act.venta.p2} de 340g, ${act.venta.p3} botellas.${devNuevo > 0 ? ` Devoluciones: ${devNuevo} u.` : ''} Nuevo monto a cobrar: $${montoNuevo.toFixed(2)}. ¿Confirmas?`;
+                    const detallePrecio = [];
+                    if (act.venta.p1 > 0) detallePrecio.push(`${act.venta.p1} de 165g a $${act.precios.p1.toFixed(2)}`);
+                    if (act.venta.p2 > 0) detallePrecio.push(`${act.venta.p2} de 340g a $${act.precios.p2.toFixed(2)}`);
+                    if (act.venta.p3 > 0) detallePrecio.push(`${act.venta.p3} botellas a $${act.precios.p3.toFixed(2)}`);
+                    const msg = `✏️ Actualizado ${act.cliente}: ${detallePrecio.join(' + ')}.${devNuevo > 0 ? ` Devoluciones: ${devNuevo} u.` : ''} Nuevo monto a cobrar: $${montoNuevo.toFixed(2)}. ¿Confirmas?`;
                     agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_venta', borrador: act });
-                    hablarRespuestaVoz(`Actualizado. El nuevo total a cobrar a ${act.cliente} es ${montoNuevo.toFixed(2)} dólares. ¿Confirmas?`);
+                    hablarRespuestaVoz(`Listo, precio recalculado para ${act.cliente}. El nuevo total a cobrar es ${montoNuevo.toFixed(2)} dólares. ¿Confirmas para grabar?`);
                     return;
                 }
 
-                // 10. VISITA / VENTA + DEVOLUCIONES
+                // 10. VISITA / VENTA + DEVOLUCIONES + PRECIOS PERSONALIZADOS
                 if (parsed.intent === 'visita_venta') {
                     const v = {
                         p1: parseInt(parsed.venta?.p1) || 0,
@@ -4404,18 +4724,26 @@ Reglas:
                         p2: parseInt(parsed.devoluciones?.p2) || 0,
                         p3: parseInt(parsed.devoluciones?.p3) || 0
                     };
-                    const totalMonto = parseFloat(((v.p1 * 0.42) + (v.p2 * 0.84) + (v.p3 * 1.04)).toFixed(2));
+                    const pr = {
+                        p1: (parsed.precios && parsed.precios.p1) ? parseFloat(parsed.precios.p1) : 0.42,
+                        p2: (parsed.precios && parsed.precios.p2) ? parseFloat(parsed.precios.p2) : 0.84,
+                        p3: (parsed.precios && parsed.precios.p3) ? parseFloat(parsed.precios.p3) : 1.04
+                    };
+                    const totalMonto = parseFloat(((v.p1 * pr.p1) + (v.p2 * pr.p2) + (v.p3 * pr.p3)).toFixed(2));
                     const totalUnidades = v.p1 + v.p2 + v.p3;
                     const totalDevUnidades = d.p1 + d.p2 + d.p3;
                     const horaAhora = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
                     const nuevoBorrador = {
                         tipo: 'visita_venta',
+                        fecha: parsed.fecha || formNota.fecha || today,
+                        fechaEtiqueta: parsed.fechaEtiqueta || '',
                         cliente: parsed.cliente || 'Consumidor Final',
                         ruteroClienteId: parsed.clienteRutero?.id || null,
                         ciudad: parsed.ciudad || '',
                         venta: v,
                         devoluciones: d,
+                        precios: pr,
                         esSinVenta: !!parsed.esSinVenta,
                         totalMonto,
                         totalUnidades,
@@ -4429,9 +4757,9 @@ Reglas:
                     } else {
                         setBorradorVoz(nuevoBorrador);
                         const partesV = [];
-                        if (v.p1 > 0) partesV.push(`${v.p1} de 165g ($${(v.p1 * 0.42).toFixed(2)})`);
-                        if (v.p2 > 0) partesV.push(`${v.p2} de 340g ($${(v.p2 * 0.84).toFixed(2)})`);
-                        if (v.p3 > 0) partesV.push(`${v.p3} botellas ($${(v.p3 * 1.04).toFixed(2)})`);
+                        if (v.p1 > 0) partesV.push(`${v.p1} de 165g a $${pr.p1.toFixed(2)} ($${(v.p1 * pr.p1).toFixed(2)})`);
+                        if (v.p2 > 0) partesV.push(`${v.p2} de 340g a $${pr.p2.toFixed(2)} ($${(v.p2 * pr.p2).toFixed(2)})`);
+                        if (v.p3 > 0) partesV.push(`${v.p3} botellas a $${pr.p3.toFixed(2)} ($${(v.p3 * pr.p3).toFixed(2)})`);
                         const partesD = [];
                         if (d.p1 > 0) partesD.push(`${d.p1} de 165g`);
                         if (d.p2 > 0) partesD.push(`${d.p2} de 340g`);
@@ -4439,7 +4767,7 @@ Reglas:
 
                         const msg = nuevoBorrador.esSinVenta && totalUnidades === 0
                             ? `🕒 Visita sin venta en ${nuevoBorrador.cliente} (${horaAhora.slice(0, 5)}). ¿La registro para el historial de ruta? Di "Sí" o "Cancelar".`
-                            : `💰 ${nuevoBorrador.cliente} (${horaAhora.slice(0, 5)}): ${partesV.length ? partesV.join(' + ') : 'Solo devolución'}.${partesD.length ? ` ↩️ Devolución: ${partesD.join(', ')} ($0.00).` : ''} TOTAL A COBRAR: $${totalMonto.toFixed(2)}. Di "Sí" para grabar o dime si cambias algo.`;
+                            : `💰 ${nuevoBorrador.cliente} (${horaAhora.slice(0, 5)}): ${partesV.length ? partesV.join(' + ') : 'Solo devolución'}.${partesD.length ? ` ↩️ Devolución: ${partesD.join(', ')} ($0.00).` : ''} TOTAL A COBRAR: $${totalMonto.toFixed(2)}. Di "Sí" para grabar, o cambia precio/cantidad (ej. "en vez de 42 centavos a 40").`;
 
                         agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_venta', borrador: nuevoBorrador });
                         const vozTxt = nuevoBorrador.esSinVenta && totalUnidades === 0
@@ -4780,15 +5108,35 @@ Reglas:
                             </div>
 
                             {/* Tarjeta de Borrador Activo (Confirmación rápida visual + por voz) */}
-                            {borradorVoz && (
+                            {borradorVoz && borradorVoz.tipo === 'esperando_carga' && (
+                                <div className="bg-sky-50 border-2 border-sky-400 rounded-3xl p-4 shadow-lg flex items-center justify-between gap-3 fade-in">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-wider text-sky-800 block">
+                                            🚚 ESPERANDO CANTIDADES DE CARGA • 📅 {borradorVoz.fechaEtiqueta || borradorVoz.fecha}
+                                        </span>
+                                        <p className="text-xs sm:text-sm font-black text-slate-900 mt-0.5">
+                                            Dicta las cantidades (ej. "400 pequeños, 200 grandes y 20 botellas" o simplemente "400, 200 y 20").
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setBorradorVoz(null)}
+                                        className="px-3 py-2 rounded-xl bg-rose-100 text-rose-800 font-black text-xs shrink-0"
+                                    >
+                                        ✕ Cancelar
+                                    </button>
+                                </div>
+                            )}
+
+                            {borradorVoz && borradorVoz.tipo !== 'esperando_carga' && (
                                 <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 shadow-lg space-y-3 fade-in">
                                     <div className="flex items-start justify-between gap-2">
                                         <div>
                                             <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 block">
-                                                ⏳ PENDIENTE DE CONFIRMAR • 🕒 {(borradorVoz.hora || '').slice(0, 5)}
+                                                ⏳ PENDIENTE DE CONFIRMAR • 📅 {borradorVoz.fechaEtiqueta || borradorVoz.fecha || today} • 🕒 {(borradorVoz.hora || '').slice(0, 5)}
                                             </span>
                                             <h3 className="text-base sm:text-lg font-black text-slate-900">
-                                                {borradorVoz.tipo === 'carga' && '🚚 Carga del Camión'}
+                                                {borradorVoz.tipo === 'carga' && `🚚 Carga del Camión (${borradorVoz.fecha || today})`}
                                                 {borradorVoz.tipo === 'gasto' && `🧾 Gasto: ${borradorVoz.descripcion}`}
                                                 {borradorVoz.tipo === 'visita_venta' && `🏪 ${borradorVoz.cliente}`}
                                             </h3>
@@ -4798,26 +5146,31 @@ Reglas:
                                                 {borradorVoz.tipo === 'carga' ? 'Meta Venta' : (borradorVoz.tipo === 'gasto' ? 'Monto Gasto' : 'MONTO A COBRAR')}
                                             </span>
                                             <span className="text-2xl sm:text-3xl font-black text-emerald-700">
-                                                ${(borradorVoz.tipo === 'carga' ? borradorVoz.valorVentaEsperado : (borradorVoz.tipo === 'gasto' ? borradorVoz.monto : borradorVoz.totalMonto)).toFixed(2)}
+                                                ${Number(borradorVoz.tipo === 'carga' ? borradorVoz.valorVentaEsperado : (borradorVoz.tipo === 'gasto' ? borradorVoz.monto : borradorVoz.totalMonto) || 0).toFixed(2)}
                                             </span>
                                         </div>
                                     </div>
 
-                                    {borradorVoz.tipo === 'visita_venta' && (
-                                        <div className="flex flex-wrap gap-2 text-xs font-black">
-                                            {borradorVoz.venta.p1 > 0 && <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">165g: {borradorVoz.venta.p1} u. (${(borradorVoz.venta.p1 * 0.42).toFixed(2)})</span>}
-                                            {borradorVoz.venta.p2 > 0 && <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900">340g: {borradorVoz.venta.p2} u. (${(borradorVoz.venta.p2 * 0.84).toFixed(2)})</span>}
-                                            {borradorVoz.venta.p3 > 0 && <span className="px-2.5 py-1 rounded-lg bg-purple-100 text-purple-900">1/2L: {borradorVoz.venta.p3} u. (${(borradorVoz.venta.p3 * 1.04).toFixed(2)})</span>}
-                                            {borradorVoz.totalDevUnidades > 0 && (
-                                                <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900">
-                                                    ↩️ Devolución sin cobro: {borradorVoz.devoluciones.p1 > 0 ? `${borradorVoz.devoluciones.p1} de 165g ` : ''}{borradorVoz.devoluciones.p2 > 0 ? `${borradorVoz.devoluciones.p2} de 340g ` : ''}{borradorVoz.devoluciones.p3 > 0 ? `${borradorVoz.devoluciones.p3} de 1/2L` : ''}
-                                                </span>
-                                            )}
-                                            {borradorVoz.esSinVenta && borradorVoz.totalUnidades === 0 && (
-                                                <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800">Visita sin venta (registra hora en ruta)</span>
-                                            )}
-                                        </div>
-                                    )}
+                                    {borradorVoz.tipo === 'visita_venta' && (() => {
+                                        const pr1 = (borradorVoz.precios && borradorVoz.precios.p1) || 0.42;
+                                        const pr2 = (borradorVoz.precios && borradorVoz.precios.p2) || 0.84;
+                                        const pr3 = (borradorVoz.precios && borradorVoz.precios.p3) || 1.04;
+                                        return (
+                                            <div className="flex flex-wrap gap-2 text-xs font-black">
+                                                {borradorVoz.venta.p1 > 0 && <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">165g: {borradorVoz.venta.p1} u. × ${pr1.toFixed(2)} = ${(borradorVoz.venta.p1 * pr1).toFixed(2)}</span>}
+                                                {borradorVoz.venta.p2 > 0 && <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900">340g: {borradorVoz.venta.p2} u. × ${pr2.toFixed(2)} = ${(borradorVoz.venta.p2 * pr2).toFixed(2)}</span>}
+                                                {borradorVoz.venta.p3 > 0 && <span className="px-2.5 py-1 rounded-lg bg-purple-100 text-purple-900">1/2L: {borradorVoz.venta.p3} u. × ${pr3.toFixed(2)} = ${(borradorVoz.venta.p3 * pr3).toFixed(2)}</span>}
+                                                {borradorVoz.totalDevUnidades > 0 && (
+                                                    <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900">
+                                                        ↩️ Devolución sin cobro: {borradorVoz.devoluciones.p1 > 0 ? `${borradorVoz.devoluciones.p1} de 165g ` : ''}{borradorVoz.devoluciones.p2 > 0 ? `${borradorVoz.devoluciones.p2} de 340g ` : ''}{borradorVoz.devoluciones.p3 > 0 ? `${borradorVoz.devoluciones.p3} de 1/2L` : ''}
+                                                    </span>
+                                                )}
+                                                {borradorVoz.esSinVenta && borradorVoz.totalUnidades === 0 && (
+                                                    <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800">Visita sin venta (registra hora en ruta)</span>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
                                     {borradorVoz.tipo === 'carga' && (
                                         <div className="flex flex-wrap gap-2 text-xs font-black">
                                             <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">165g: {borradorVoz.p1} u.</span>
@@ -4846,7 +5199,7 @@ Reglas:
                                         </button>
                                     </div>
                                     <p className="text-[10px] font-bold text-amber-900 text-center">
-                                        También puedes decir por voz: "Sí / Grabar", "Ponle 5 más de 165", "Agrega 2 devoluciones de 165" o "Cancelar".
+                                        Por voz puedes decir: "Sí / Grabar", "En vez de 42 centavos a 40 centavos", "Ponle 5 más de 165", "Agrega 2 devoluciones" o "Cancelar".
                                     </p>
                                 </div>
                             )}
