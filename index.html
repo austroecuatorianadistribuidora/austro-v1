@@ -1147,28 +1147,56 @@ REGLAS CLAVE:
 - Si hay borrador pendiente y pide cambiar cantidad/precio/cliente → intent="modificar_borrador".
 - Si hay borrador pendiente y dice sí/grabar/confirmar → intent="confirmar". Si dice no/cancelar → intent="cancelar".`;
 
-        const modelosGemini = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+        const claveLimpia = String(apiKey || '').replace(/[\s"']/g, '');
+        if (claveLimpia.length < 15) {
+            return { errorGemini: 'La clave pegada está incompleta o vacía.' };
+        }
+
+        // Autodetectar los modelos reales disponibles para esta API Key (evita errores por nombres retirados)
+        let modelosGemini = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
+        try {
+            if (window.__modelosGeminiCache && window.__modelosGeminiCache.key === claveLimpia && window.__modelosGeminiCache.lista.length > 0) {
+                modelosGemini = window.__modelosGeminiCache.lista;
+            } else {
+                const listResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(claveLimpia)}`);
+                if (!listResp.ok) {
+                    const errBody = await listResp.json().catch(() => ({}));
+                    const errMsg = errBody?.error?.message || `HTTP ${listResp.status}`;
+                    return { errorGemini: `Google rechazó la clave (${errMsg}). Crea una clave nueva en aistudio.google.com/apikey.` };
+                }
+                const listData = await listResp.json();
+                const disponibles = (listData.models || [])
+                    .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+                    .map(m => String(m.name || '').replace(/^models\//, ''))
+                    .filter(n => /^gemini/i.test(n) && !/embedding|imagen|veo|tts|audio|robotics|computer/i.test(n));
+                if (disponibles.length > 0) {
+                    const flash = disponibles.filter(n => /flash/i.test(n));
+                    const otros = disponibles.filter(n => !/flash/i.test(n));
+                    const ordenados = [...flash, ...otros].slice(0, 5);
+                    modelosGemini = ordenados;
+                    window.__modelosGeminiCache = { key: claveLimpia, lista: ordenados };
+                }
+            }
+        } catch (e) {
+            // Si falla el listado, continuar con los modelos por defecto
+        }
+
         let ultimoError = '';
 
         for (const modelo of modelosGemini) {
             try {
-                const genCfg = { responseMimeType: 'application/json', temperature: 0.35 };
-                if (modelo.startsWith('gemini-2.5')) {
-                    genCfg.thinkingConfig = { thinkingBudget: 0 };
-                }
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(apiKey.trim())}`, {
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(claveLimpia)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nMensaje actual de Andrés: "${texto}"` }] }],
-                        generationConfig: genCfg
+                        generationConfig: { temperature: 0.35 }
                     })
                 });
                 if (!resp.ok) {
                     const errBody = await resp.json().catch(() => ({}));
                     const errMsg = errBody?.error?.message || `HTTP ${resp.status}`;
                     ultimoError = `${modelo}: ${errMsg}`;
-                    // Si la API key es inválida (400/403 API_KEY_INVALID), no seguir intentando otros modelos
                     if (resp.status === 400 && /api\s*key/i.test(errMsg)) {
                         return { errorGemini: `Clave API inválida (${errMsg}). Verifica que la copiaste completa desde Google AI Studio.` };
                     }
@@ -4029,6 +4057,7 @@ REGLAS CLAVE:
         const [inputChatVoz, setInputChatVoz] = useState('');
         const [borradorVoz, setBorradorVoz] = useState(null);
         const [mostrarConfigIA, setMostrarConfigIA] = useState(false);
+        const [estadoPruebaGemini, setEstadoPruebaGemini] = useState(null);
         const [geminiApiKey, setGeminiApiKey] = useState(() => {
             try { return localStorage.getItem('austropolaca_gemini_key_v1') || ''; } catch(e) { return ''; }
         });
@@ -5285,12 +5314,12 @@ REGLAS CLAVE:
                                                 <button
                                                     type="button"
                                                     onClick={async () => {
-                                                        mostrarAviso('⏳ Probando conexión con Gemini...');
+                                                        setEstadoPruebaGemini({ ok: null, msg: '⏳ Probando conexión y detectando modelos disponibles...' });
                                                         const testRes = await interpretarDictadoConGemini('Hola, confirma brevemente que estás conectado.', geminiApiKey.trim(), { fechaTrabajo: today });
                                                         if (testRes && testRes.viaGemini) {
-                                                            mostrarAviso(`✅ Gemini conectado (${testRes.modeloUsado}): ${String(testRes.respuesta || 'Listo').slice(0, 80)}`);
+                                                            setEstadoPruebaGemini({ ok: true, msg: `✅ Conectado con ${testRes.modeloUsado}: "${String(testRes.respuesta || 'Listo').slice(0, 120)}"` });
                                                         } else {
-                                                            setError(`Error Gemini: ${testRes?.errorGemini || 'No se pudo conectar'}`);
+                                                            setEstadoPruebaGemini({ ok: false, msg: `❌ ${testRes?.errorGemini || 'No se pudo conectar con Gemini.'}` });
                                                         }
                                                     }}
                                                     className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-[11px] uppercase shadow"
@@ -5299,6 +5328,15 @@ REGLAS CLAVE:
                                                 </button>
                                             )}
                                         </div>
+                                        {estadoPruebaGemini && (
+                                            <div className={`p-2.5 rounded-xl text-xs font-black leading-snug ${
+                                                estadoPruebaGemini.ok === true ? 'bg-emerald-900/80 text-emerald-100 border border-emerald-400/50'
+                                                : estadoPruebaGemini.ok === false ? 'bg-rose-900/90 text-rose-100 border border-rose-400/60'
+                                                : 'bg-white/10 text-white'
+                                            }`}>
+                                                {estadoPruebaGemini.msg}
+                                            </div>
+                                        )}
                                         <div className="flex gap-2">
                                             <input
                                                 type="password"
