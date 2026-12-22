@@ -162,10 +162,10 @@
             dia: 'Lunes',
             diaSemana: 'Lunes',
             fechaInicio: '2026-12-07',
-            etiquetaInicio: 'Desde Lunes 7 dic',
-            nombre: 'Alausí, Javín, Zhud, Suscal, Chunchi',
-            zona: 'Lunes: Alausí, Javín, Zhud, Suscal, Chunchi',
-            pueblos: ['Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi'],
+            etiquetaInicio: 'Lunes (incluye Cañar y Tambo)',
+            nombre: 'Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo',
+            zona: 'Lunes: Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo',
+            pueblos: ['Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi', 'Cañar', 'El Tambo'],
             badgeColor: 'bg-blue-100 text-blue-900 border-blue-300'
         },
         {
@@ -173,11 +173,12 @@
             dia: 'Martes',
             diaSemana: 'Martes',
             fechaInicio: '2026-12-08',
-            etiquetaInicio: 'Desde Martes 8 dic',
-            nombre: 'Cañar, Tambo',
-            zona: 'Martes: Cañar, Tambo',
-            pueblos: ['Cañar', 'El Tambo'],
-            badgeColor: 'bg-indigo-100 text-indigo-900 border-indigo-300'
+            etiquetaInicio: 'Libre (consolidado en Lunes)',
+            nombre: 'Libre',
+            zona: 'Martes: Libre',
+            pueblos: ['Cuenca', 'Ruta Libre'],
+            esLibre: true,
+            badgeColor: 'bg-slate-100 text-slate-700 border-slate-300'
         },
         {
             id: 'miercoles_oriente1',
@@ -415,6 +416,467 @@
         }
     };
 
+    // ═══════════════════════════════════════════════════════════════════════════
+    // UTILIDADES DE HORA DE VISITA Y MOTOR IA CONVERSACIONAL POR VOZ (LOCAL + GEMINI)
+    // ═══════════════════════════════════════════════════════════════════════════
+    const horaAMinutos = (horaStr) => {
+        if (!horaStr) return null;
+        const m = String(horaStr).match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?/i);
+        if (!m) return null;
+        let h = parseInt(m[1], 10);
+        const min = parseInt(m[2], 10);
+        const ampm = (m[3] || '').toLowerCase().replace(/[\s.]/g, '');
+        if (ampm === 'pm' && h < 12) h += 12;
+        if (ampm === 'am' && h === 12) h = 0;
+        if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+        return h * 60 + min;
+    };
+
+    const minutosAHora = (mins) => {
+        if (mins === null || mins === undefined || isNaN(mins)) return '';
+        const m = Math.max(0, Math.min(1439, Math.round(mins)));
+        const hh = String(Math.floor(m / 60)).padStart(2, '0');
+        const mm = String(m % 60).padStart(2, '0');
+        return `${hh}:${mm}`;
+    };
+
+    const horaCortaActual = () => new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+    // Convierte palabras numéricas en español a dígitos para facilitar el dictado por voz
+    const normalizarNumerosHablados = (texto) => {
+        let s = String(texto || '').toLowerCase()
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+        // Proteger expresiones de productos para que "medio litro" o "165" no se alteren
+        s = s.replace(/\bmedio\s+litro\b/g, '__MEDIO_LITRO__')
+             .replace(/\b1\/2\s*litro\b/g, '__MEDIO_LITRO__')
+             .replace(/\bmedia\s+docena\b/g, '6')
+             .replace(/\buna\s+docena\b/g, '12')
+             .replace(/\bdocena\b/g, '12');
+
+        const unidades = {
+            cero: 0, un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5,
+            seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12,
+            trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17,
+            dieciocho: 18, diecinueve: 19, veinte: 20, veintiun: 21, veintiuno: 21,
+            veintiuna: 21, veintidos: 22, veintitres: 23, veinticuatro: 24,
+            veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29
+        };
+        const decenas = {
+            treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60,
+            setenta: 70, ochenta: 80, noventa: 90
+        };
+        const centenas = {
+            cien: 100, ciento: 100, doscientos: 200, doscientas: 200,
+            trescientos: 300, trescientas: 300, cuatrocientos: 400, cuatrocientas: 400,
+            quinientos: 500, quinientas: 500, seiscientos: 600, seiscientas: 600,
+            setecientos: 700, setecientas: 700, ochocientos: 800, ochocientas: 800,
+            novecientos: 900, novecientas: 900
+        };
+
+        const tokens = s.split(/(\s+|[.,;!?]+)/);
+        const out = [];
+        let i = 0;
+        while (i < tokens.length) {
+            const tk = tokens[i];
+            const esNumPalabra = (w) => w === 'mil' || unidades[w] !== undefined || decenas[w] !== undefined || centenas[w] !== undefined;
+            if (!esNumPalabra(tk)) {
+                out.push(tk);
+                i++;
+                continue;
+            }
+            // No convertir "un" / "una" si le sigue una palabra de tienda/cliente y no un producto/número
+            let total = 0;
+            let current = 0;
+            let j = i;
+            let countNums = 0;
+            while (j < tokens.length) {
+                const w = tokens[j];
+                if (/^\s+$/.test(w)) { j++; continue; }
+                if (w === 'y' && countNums > 0) { j++; continue; }
+                if (w === 'mil') {
+                    current = (current || 1) * 1000;
+                    total += current;
+                    current = 0;
+                    countNums++;
+                    j++;
+                } else if (centenas[w] !== undefined) {
+                    current += centenas[w];
+                    countNums++;
+                    j++;
+                } else if (decenas[w] !== undefined) {
+                    current += decenas[w];
+                    countNums++;
+                    j++;
+                } else if (unidades[w] !== undefined) {
+                    current += unidades[w];
+                    countNums++;
+                    j++;
+                } else {
+                    break;
+                }
+            }
+            const valor = total + current;
+            // Si era solo "un"/"una" seguido de algo que NO es producto ni dinero, conservar la palabra
+            const proxNoEspacio = tokens.slice(j).find(x => x && !/^\s+$/.test(x)) || '';
+            const esProductoOMoneda = /^(pequeno|pequenos|pequena|pequenas|chico|chicos|grande|grandes|vaso|vasos|vasito|vasitos|botella|botellas|__medio_litro__|dolar|dolares|de|165|340|500)/i.test(proxNoEspacio);
+            if (countNums === 1 && (tk === 'un' || tk === 'una') && !esProductoOMoneda) {
+                out.push(tk);
+                i++;
+            } else {
+                out.push(String(valor));
+                if (j < tokens.length && /^\s+$/.test(tokens[j - 1])) out.push(' ');
+                i = j;
+            }
+        }
+        return out.join('').replace(/__MEDIO_LITRO__/g, 'medio litro');
+    };
+
+    // Extrae cantidades de los 3 productos de un fragmento de texto (venta o devolución)
+    const extraerCantidadesProductosTexto = (fragmento) => {
+        const res = { p1: 0, p2: 0, p3: 0, encontrados: false };
+        if (!fragmento) return res;
+        const txt = normalizarNumerosHablados(fragmento);
+
+        const patronesP1 = [
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s*)?(?:avena\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|chicas?|vasitos?|p1)\b/gi,
+            /\b(?:vasos?\s*)?(?:de\s*)?(?:165\s*g?r?|pequenos?|pequenas?|chicos?|vasitos?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+        ];
+        const patronesP2 = [
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:vasos?\s*)?(?:de\s*)?(?:avena\s*)?(?:340\s*g?r?|grandes?|medianos?|p2)\b/gi,
+            /\b(?:vasos?\s*)?(?:de\s*)?(?:340\s*g?r?|grandes?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+        ];
+        const patronesP3 = [
+            /(\d+)\s*(?:unidades?\s*(?:de\s*)?)?(?:de\s*)?(?:botellas?\s*(?:de\s*)?(?:medio\s*litro|500\s*ml?)?|medio\s*litro|500\s*ml?|litros?|p3)\b/gi,
+            /\b(?:botellas?(?:\s*de\s*medio\s*litro)?|medio\s*litro|500\s*ml?)\s*(?:son|llevo|lleva|dame|pon|ponle|a|:)?\s*(\d+)\b/gi
+        ];
+
+        const aplicar = (pats, key) => {
+            let encontradoAqui = false;
+            for (const reg of pats) {
+                let m;
+                reg.lastIndex = 0;
+                while ((m = reg.exec(txt)) !== null) {
+                    const n = parseInt(m[1], 10);
+                    if (!isNaN(n) && n >= 0 && n !== 165 && n !== 340 && n !== 500) {
+                        res[key] += n;
+                        res.encontrados = true;
+                        encontradoAqui = true;
+                    }
+                }
+                if (encontradoAqui) break; // Evitar doble conteo entre patrón directo e inverso
+            }
+        };
+
+        aplicar(patronesP1, 'p1');
+        aplicar(patronesP2, 'p2');
+        aplicar(patronesP3, 'p3');
+        return res;
+    };
+
+    // Extrae el nombre del cliente de una frase hablada y lo cruza con el rutero si existe
+    const extraerClienteDeFrase = (textoOriginal, todosClientesRutero = []) => {
+        const raw = String(textoOriginal || '').trim();
+        if (!raw) return { cliente: '', clienteRutero: null };
+
+        // 1. Buscar coincidencia directa contra los clientes del rutero dentro de la frase
+        const fraseNorm = normTxt(raw);
+        let mejorDirecto = null;
+        let mejorLen = 0;
+        (todosClientesRutero || []).forEach(cli => {
+            const cands = [cli.nombre, ...(cli.aliases || [])].filter(Boolean);
+            cands.forEach(cand => {
+                const cn = normTxt(cand);
+                if (cn.length >= 4 && fraseNorm.includes(cn) && cn.length > mejorLen) {
+                    mejorLen = cn.length;
+                    mejorDirecto = cli;
+                }
+            });
+        });
+        if (mejorDirecto) {
+            return { cliente: mejorDirecto.nombre, clienteRutero: mejorDirecto };
+        }
+
+        // 2. Detectar "consumidor final"
+        if (/\bconsumidor\s+final\b/i.test(raw)) {
+            return { cliente: 'Consumidor Final', clienteRutero: null };
+        }
+
+        // 3. Extraer por patrones naturales ("visita a ...", "venta a ...", "en ...", "cliente ...", o antes de la primera cantidad)
+        const patronesNombre = [
+            /(?:visita\s+(?:sin\s+venta\s+)?(?:a|en)|venta\s+(?:a|en|para)|cliente|en\s+la\s+tienda|en\s+tienda|a\s+la\s+tienda|para|donde)\s+([a-záéíóúñ0-9\s\-\.]+?)(?=\s*(?:,|;|\b(?:llevo|lleva|compro|compra|vendio|vendi|deje|con|sin\s+venta|cerrado|no\s+compro|me\s+devolvio|devolvio|devolucion|reposicion|y\s+\d+|\d+\s*(?:vaso|vasito|pequen|chico|grande|botella|medio|de\s*165|de\s*340|de\s*500))|$))/i,
+            /^([a-záéíóúñ\s\-\.]{3,45}?)(?=\s*(?:,|;|\b(?:llevo|lleva|compro|vendio|vendi|deje|con|sin\s+venta|cerrado|no\s+compro|me\s+devolvio|devolvio|devolucion|\d+\s*(?:vaso|vasito|pequen|chico|grande|botella|medio|de\s*165|de\s*340|de\s*500))))/i
+        ];
+
+        for (const reg of patronesNombre) {
+            const m = raw.match(reg);
+            if (m && m[1]) {
+                let nom = m[1].trim()
+                    .replace(/^(a|al|la|el|en|de|del|donde|visita|venta|registrar|anota|anotar|guarda|guardar|solo\s+devolucion|devolucion)\s+/i, '')
+                    .replace(/\s+(con|de|del|en|el|la|y)$/i, '')
+                    .trim();
+                // Descartar si son solo palabras de producto/acción
+                if (nom.length >= 2 && !/^(pequenos?|grandes?|botellas?|vasos?|165|340|500|carga|cargue|cargo|hoy)$/i.test(normTxt(nom))) {
+                    // Capitalizar bonito
+                    const bonito = nom.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+                    // Cruzar con fuzzy match del rutero
+                    const matchFuzzy = buscarMejorClienteRutero({ cliente: bonito }, todosClientesRutero);
+                    if (matchFuzzy) {
+                        return { cliente: matchFuzzy.nombre, clienteRutero: matchFuzzy };
+                    }
+                    return { cliente: bonito, clienteRutero: null };
+                }
+            }
+        }
+        return { cliente: '', clienteRutero: null };
+    };
+
+    // Motor IA Local Instantáneo: interpreta comandos de voz en español natural
+    const interpretarDictadoVozLocal = (texto, contexto = {}) => {
+        const raw = String(texto || '').trim();
+        const norm = normTxt(raw);
+        const { borradorActual, clientesRutero = [] } = contexto;
+
+        if (!norm) return { intent: 'desconocido', textoOriginal: raw };
+
+        // 1. Confirmación / Cancelación si hay borrador pendiente
+        if (borradorActual) {
+            if (/^(si|sip|claro|dale|listo|confirmo|confirmar|graba|grabar|guarda|guardar|correcto|ok|okay|exacto|registra|registrar|asi esta bien|perfecto|hecho)$/.test(norm) ||
+                (/\b(si|confirmo|confirmar|graba|grabar|guarda|guardar|registra|registrar|dale|listo|correcto|ok)\b/.test(norm) && norm.split(' ').length <= 4 && !/\d/.test(norm))) {
+                return { intent: 'confirmar', textoOriginal: raw };
+            }
+            if (/^(no|cancela|cancelar|borra|borrar|descarta|descartar|olvidalo|anular|anula)$/.test(norm) ||
+                (/\b(cancelar|cancela|descartar|olvidalo|anular|anula)\b/.test(norm) && norm.split(' ').length <= 4)) {
+                return { intent: 'cancelar', textoOriginal: raw };
+            }
+        }
+
+        // 2. Consultas en tiempo real sobre TODO lo referente a la venta
+        const detectarPeriodo = (txtNorm) => {
+            if (/\b(mes|mensual)\b/.test(txtNorm)) return 'mes';
+            if (/\b(semana|semanal)\b/.test(txtNorm)) return 'semana';
+            if (/\b(ayer)\b/.test(txtNorm)) return 'ayer';
+            return 'hoy';
+        };
+        if (/\b(cuanto\s+(?:me\s+)?falta|que\s+(?:me\s+)?queda|cuanto\s+(?:me\s+)?queda|saldo|cuanto\s+sobra|que\s+sobra|cuanto\s+hay\s+en\s+el\s+camion|inventario)\b/.test(norm)) {
+            return { intent: 'consulta_restante', textoOriginal: raw };
+        }
+        if (/\b(utilidad|ganancia|ganancias|cuanto\s+gane|cuanto\s+ganamos|cuanto\s+he\s+ganado|margen)\b/.test(norm)) {
+            return { intent: 'consulta_utilidad', periodo: detectarPeriodo(norm), textoOriginal: raw };
+        }
+        if (/\b(mejores\s+clientes|top\s+clientes|quien\s+compra\s+mas|clientes\s+que\s+mas\s+compran|ranking)\b/.test(norm)) {
+            return { intent: 'consulta_top_clientes', textoOriginal: raw };
+        }
+        if (/\b(que\s+clientes\s+tienen\s+mas\s+(?:devolucion|caducado)|mas\s+devoluciones|mas\s+caducados|cuantas\s+devoluciones|cuanto\s+devolvieron|resumen\s+de\s+devoluciones|total\s+devoluciones)\b/.test(norm)) {
+            return { intent: 'consulta_devoluciones', periodo: detectarPeriodo(norm), esRanking: /\b(clientes|quien|mas\s+devoluciones|mas\s+caducados)\b/.test(norm), textoOriginal: raw };
+        }
+        if (/\b(cuanto\s+(?:he\s+)?gast\w*|total\s+de\s+gastos|cuantos\s+gastos|gastos\s+de)\b/.test(norm)) {
+            return { intent: 'consulta_gastos', periodo: detectarPeriodo(norm), textoOriginal: raw };
+        }
+        if (/\b(precio|cuanto\s+cuesta|cuanto\s+vale|a\s+como\s+(?:esta|vendo|sale))\b/.test(norm)) {
+            return { intent: 'consulta_precios', textoOriginal: raw };
+        }
+        if (/\b(cuantos\s+(?:vasos|pequenos|chicos|grandes|botellas|de\s+165|de\s+340|de\s+medio)|detalle\s+por\s+producto|ventas\s+por\s+producto)\b/.test(norm)) {
+            return { intent: 'consulta_productos', periodo: detectarPeriodo(norm), textoOriginal: raw };
+        }
+        if (/\b(cuanto\s+(?:llevo|he\s+vendido|vendi|vendimos)|resumen\s+del?\s*(?:dia|semana|mes)|total\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes)|ventas\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes)|como\s+vamos)\b/.test(norm)) {
+            const per = detectarPeriodo(norm);
+            return { intent: per === 'hoy' ? 'consulta_resumen' : 'consulta_ventas_periodo', periodo: per, textoOriginal: raw };
+        }
+        if (/\b(quien\s+sigue|siguiente\s+cliente|proxima\s+parada|siguiente\s+parada|que\s+cliente\s+toca|a\s+donde\s+vamos)\b/.test(norm)) {
+            return { intent: 'consulta_siguiente', textoOriginal: raw };
+        }
+        if (/\b(promedio|media|historial|venta\s+real|venta\s+ideal|sugerencia|que\s+le\s+(?:sugiero|vendo|ofrezco)|cuanto\s+(?:le\s+)?(?:vendo|venderle|compra|lleva\s+normalmente)|evitar\s+caducados|no\s+tener\s+caducados)\b/.test(norm)) {
+            const { cliente, clienteRutero } = extraerClienteDeFrase(raw, clientesRutero);
+            return { intent: 'consulta_cliente', cliente: cliente || raw.replace(/.*(?:de|del|a|para)\s+/i, '').trim(), clienteRutero, textoOriginal: raw };
+        }
+
+        // 3. Gasto del día por voz (ej: "gasto de gasolina 15 dolares", "gaste 5 en almuerzo")
+        if (/\b(gasto|gaste|pague|combustible|gasolina|almuerzo|peaje|viatico)\b/.test(norm) && !/\b(165|340|pequeno|grande|botella|medio\s+litro)\b/.test(norm)) {
+            const normNum = normalizarNumerosHablados(raw);
+            const mMonto = normNum.match(/(\d+(?:[\.,]\d{1,2})?)/);
+            const monto = mMonto ? parseFloat(mMonto[1].replace(',', '.')) : 0;
+            let desc = raw.replace(/\b(registra|registrar|anota|anotar|un|el|gasto|gaste|pague|de|por|en|dolares|dolar|\$|\d+(?:[\.,]\d{1,2})?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+            if (!desc) desc = 'Gasto de ruta';
+            desc = desc.charAt(0).toUpperCase() + desc.slice(1);
+            if (monto > 0) {
+                return { intent: 'gasto', descripcion: desc, monto: parseFloat(monto.toFixed(2)), textoOriginal: raw };
+            }
+        }
+
+        // 4. Carga del camión (ej: "cargo hoy 400 pequeños, 200 grandes y 20 botellas")
+        if (/\b(carga|cargo|cargue|cargar|salgo\s+con|salimos\s+con|iniciar\s+ruta|inicio\s+con|llevo\s+en\s+el\s+camion|camion\s+con)\b/.test(norm)) {
+            const cant = extraerCantidadesProductosTexto(raw);
+            if (cant.encontrados) {
+                // Detectar si menciona ciudad/pueblo
+                const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
+                return {
+                    intent: 'carga',
+                    p1: cant.p1,
+                    p2: cant.p2,
+                    p3: cant.p3,
+                    ciudad: ciudadMatch || '',
+                    textoOriginal: raw
+                };
+            }
+        }
+
+        // 5. Modificación de borrador activo ("ponle 5 más de 165", "cambia grandes a 20", "agrega 2 devoluciones de 165", "cliente ...")
+        if (borradorActual && borradorActual.tipo === 'visita_venta') {
+            const { cliente: cliMencionado } = extraerClienteDeFrase(raw, clientesRutero);
+            const esNuevaVisitaExplicita = /\b(visita\s+a|venta\s+a|solo\s+devolucion\s+en)\b/.test(norm) || (cliMencionado && normTxt(cliMencionado) !== normTxt(borradorActual.cliente));
+            const esCambioCliente = /\b(cliente\s+es|cambiar?\s+cliente|pon\s+cliente|nombre\s+es)\b/.test(norm);
+
+            if (esCambioCliente) {
+                const { cliente, clienteRutero } = extraerClienteDeFrase(raw, clientesRutero);
+                if (cliente) {
+                    return { intent: 'modificar_borrador', modo: 'cliente', cliente, clienteRutero, textoOriginal: raw };
+                }
+            }
+            if (!esNuevaVisitaExplicita) {
+                const esSuma = /\b(mas|agrega|agregale|suma|sumale|ponle\s+\d+\s+mas|aumenta|aumentale)\b/.test(norm);
+                const esResta = /\b(menos|quita|quitale|resta|restale|baja|bajale)\b/.test(norm);
+                const esCambio = /\b(cambia|cambiar|corrige|corregir|en\s+vez\s+de|pon|ponle|actualiza|modifica)\b/.test(norm);
+                const esSoloDev = /\b(devolucion|devoluciones|devolvio|devuelve|reposicion|caducado|caducados|cambio)\b/.test(norm);
+
+                if (esSuma || esResta || esCambio || esSoloDev) {
+                    const cant = extraerCantidadesProductosTexto(raw);
+                    if (cant.encontrados) {
+                        return {
+                            intent: 'modificar_borrador',
+                            modo: esResta ? 'restar' : (esSuma ? 'sumar' : 'fijar'),
+                            esDevolucion: esSoloDev,
+                            p1: cant.p1,
+                            p2: cant.p2,
+                            p3: cant.p3,
+                            textoOriginal: raw
+                        };
+                    }
+                }
+            }
+        }
+
+        // 6. Visita / Venta + Devoluciones (o Visita sin venta)
+        const esSinVenta = /\b(sin\s+venta|no\s+compro|cerrado|cerrada|no\s+hubo\s+venta|no\s+llevo|no\s+quiso|solo\s+visita)\b/.test(norm);
+        const rawSinAcentos = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const regexSplitDev = /\b(con\s+devolucion(?:es)?|devolucion(?:es)?|me\s+devolvio|devolvio|devuelve|reposicion(?:es)?|repuse|caducados?|cambios?\s+por\s+caducado)\b/i;
+        const mDev = rawSinAcentos.match(regexSplitDev);
+
+        let ventaCant = { p1: 0, p2: 0, p3: 0, encontrados: false };
+        let devCant = { p1: 0, p2: 0, p3: 0, encontrados: false };
+
+        if (mDev) {
+            const idxDev = mDev.index;
+            const parteAntes = rawSinAcentos.slice(0, idxDev);
+            const parteDespues = rawSinAcentos.slice(idxDev);
+            const esSoloDevolucion = /^\s*(solo\s+)?(devolucion|reposicion|me\s+devolvio|devolvio)/i.test(rawSinAcentos);
+            if (esSoloDevolucion) {
+                devCant = extraerCantidadesProductosTexto(rawSinAcentos);
+            } else {
+                ventaCant = extraerCantidadesProductosTexto(parteAntes);
+                devCant = extraerCantidadesProductosTexto(parteDespues);
+                // Caso español natural: "... y 2 devoluciones de 165" donde el número queda justo antes de la palabra "devoluciones"
+                if (!devCant.encontrados) {
+                    const mNumAntes = parteAntes.match(/(\d+|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)\s*$/i);
+                    if (mNumAntes) {
+                        const bloqueDev = (mNumAntes[1] + ' ' + parteDespues).replace(/\b(?:devolucion(?:es)?|reposicion(?:es)?|cambios?)\b/gi, ' ');
+                        const parteAntesLimpia = parteAntes.slice(0, mNumAntes.index);
+                        ventaCant = extraerCantidadesProductosTexto(parteAntesLimpia);
+                        devCant = extraerCantidadesProductosTexto(bloqueDev);
+                    }
+                }
+            }
+        } else {
+            ventaCant = extraerCantidadesProductosTexto(rawSinAcentos);
+        }
+
+        const { cliente, clienteRutero } = extraerClienteDeFrase(raw, clientesRutero);
+        const ciudadMatch = TODOS_LOS_PUEBLOS.find(p => norm.includes(normTxt(p)));
+
+        if (ventaCant.encontrados || devCant.encontrados || (esSinVenta && cliente)) {
+            return {
+                intent: 'visita_venta',
+                cliente: cliente || 'Consumidor Final',
+                clienteRutero,
+                ciudad: ciudadMatch || '',
+                venta: { p1: ventaCant.p1, p2: ventaCant.p2, p3: ventaCant.p3 },
+                devoluciones: { p1: devCant.p1, p2: devCant.p2, p3: devCant.p3 },
+                esSinVenta: esSinVenta && !ventaCant.encontrados && !devCant.encontrados,
+                textoOriginal: raw
+            };
+        }
+
+        return { intent: 'desconocido', textoOriginal: raw };
+    };
+
+    // Motor IA Gemini (Opcional): si el usuario configura su API Key gratuita de Google Gemini
+    const interpretarDictadoConGemini = async (texto, apiKey, contexto = {}) => {
+        if (!apiKey) return null;
+        const { clientesRutero = [], borradorActual = null, resumenCamion = null } = contexto;
+        const nombresClientes = clientesRutero.slice(0, 40).map(c => c.nombre).join(', ');
+        const systemPrompt = `Eres el asistente de voz IA de Andrés Cárdenas, distribuidor de Avena Polaca en Ecuador.
+Productos oficiales:
+- p1: Vaso 165g (pequeño/chico) = $0.42
+- p2: Vaso 340g (grande) = $0.84
+- p3: Botella 1/2 Litro (500ml/botella) = $1.04
+
+Clientes frecuentes del rutero: ${nombresClientes || 'Ninguno aún'}.
+Borrador pendiente actual: ${borradorActual ? JSON.stringify(borradorActual) : 'Ninguno'}.
+Saldo actual en camión: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin carga registrada'}.
+
+Interpreta lo que dictó el usuario y devuelve ÚNICAMENTE un JSON válido con esta estructura:
+{
+  "intent": "visita_venta" | "carga" | "confirmar" | "cancelar" | "modificar_borrador" | "consulta_restante" | "consulta_resumen" | "consulta_siguiente" | "consulta_cliente" | "gasto" | "desconocido",
+  "cliente": "nombre exacto del cliente o 'Consumidor Final'",
+  "ciudad": "ciudad si la menciona o ''",
+  "venta": { "p1": 0, "p2": 0, "p3": 0 },
+  "devoluciones": { "p1": 0, "p2": 0, "p3": 0 },
+  "esSinVenta": false,
+  "p1": 0, "p2": 0, "p3": 0,
+  "modo": "fijar" | "sumar" | "restar" | "cliente",
+  "esDevolucion": false,
+  "descripcion": "",
+  "monto": 0
+}
+Reglas:
+- Si menciona "cargo", "cargué", "salgo con", usa intent="carga" con p1, p2, p3.
+- Si menciona venta, visita, devolución o reposición a un cliente, usa intent="visita_venta" con venta y devoluciones.
+- Si dice que no compró / cerrado, esSinVenta=true.
+- Si hay borradorActual y pide confirmar ("sí", "graba", "listo"), intent="confirmar".
+- Si pregunta cuánto falta por vender o qué queda, intent="consulta_restante".`;
+
+        try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nDictado del usuario: "${texto}"` }] }],
+                    generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+                })
+            });
+            if (!resp.ok) return null;
+            const data = await resp.json();
+            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!rawText) return null;
+            const parsed = JSON.parse(rawText);
+            if (!parsed || !parsed.intent) return null;
+            // Vincular con rutero si aplica
+            if (parsed.cliente && !esConsumidorFinal(parsed.cliente)) {
+                const match = buscarMejorClienteRutero({ cliente: parsed.cliente }, clientesRutero);
+                if (match) {
+                    parsed.cliente = match.nombre;
+                    parsed.clienteRutero = match;
+                }
+            }
+            parsed.textoOriginal = texto;
+            parsed.viaGemini = true;
+            return parsed;
+        } catch (e) {
+            console.warn('Gemini fallback a motor local:', e);
+            return null;
+        }
+    };
+
     const BACKUP_CONFIG = {
         apiKey:"AIzaSyBu0b-O86orBd_fQut3i9n5s0W9fLpkRFI",
         authDomain:"austrodistribuidoraecuatoriana.firebaseapp.com",
@@ -554,9 +1016,18 @@
             return [];
         });
         const [docsCompra, setDocsCompra] = useState([]);
-        const [docsGasto, setDocsGasto] = useState([]);
-        const [docsDevolucion, setDocsDevolucion] = useState([]);
-        const [cargas, setCargas] = useState([]);
+        const [docsGasto, setDocsGasto] = useState(() => {
+            try { const s = localStorage.getItem('austropolaca_docs_gasto_v1'); if (s) return JSON.parse(s); } catch(e) {}
+            return [];
+        });
+        const [docsDevolucion, setDocsDevolucion] = useState(() => {
+            try { const s = localStorage.getItem('austropolaca_docs_devolucion_v1'); if (s) return JSON.parse(s); } catch(e) {}
+            return [];
+        });
+        const [cargas, setCargas] = useState(() => {
+            try { const s = localStorage.getItem('austropolaca_cargas_v1'); if (s) return JSON.parse(s); } catch(e) {}
+            return [];
+        });
         const [movManuales, setMovManuales] = useState([]);
         const [ruterosFijos, setRuterosFijos] = useState(() => {
             try {
@@ -565,6 +1036,68 @@
             } catch(e) {}
             return {};
         });
+
+        // ── MODO OFFLINE / SIN SEÑAL + COLA DE SINCRONIZACIÓN AUTOMÁTICA ──
+        const [enLinea, setEnLinea] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true));
+        const [colaOffline, setColaOffline] = useState(() => {
+            try { const s = localStorage.getItem('austropolaca_offline_queue_v1'); if (s) return JSON.parse(s); } catch(e) {}
+            return [];
+        });
+        const [sincronizandoOffline, setSincronizandoOffline] = useState(false);
+        const [efectivoRecibidoNota, setEfectivoRecibidoNota] = useState('');
+
+        useEffect(() => {
+            try { localStorage.setItem('austropolaca_docs_gasto_v1', JSON.stringify(docsGasto)); } catch(e) {}
+        }, [docsGasto]);
+        useEffect(() => {
+            try { localStorage.setItem('austropolaca_docs_devolucion_v1', JSON.stringify(docsDevolucion)); } catch(e) {}
+        }, [docsDevolucion]);
+        useEffect(() => {
+            try { localStorage.setItem('austropolaca_cargas_v1', JSON.stringify(cargas)); } catch(e) {}
+        }, [cargas]);
+        useEffect(() => {
+            try { localStorage.setItem('austropolaca_offline_queue_v1', JSON.stringify(colaOffline)); } catch(e) {}
+        }, [colaOffline]);
+
+        const encolarOperacionOffline = (coleccion, payload, docId = null) => {
+            setColaOffline(prev => [...prev, { id: 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), coleccion, payload, docId, createdAt: new Date().toISOString() }]);
+        };
+
+        const sincronizarColaOffline = async () => {
+            if (sincronizandoOffline || !navigator.onLine || !window.appDb || !window.appId || !window.FB) return;
+            const pendientes = [...colaOffline];
+            if (pendientes.length === 0) return;
+            setSincronizandoOffline(true);
+            const fallidos = [];
+            let exitosos = 0;
+            for (const op of pendientes) {
+                try {
+                    if (op.docId) {
+                        const ref = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', op.coleccion, op.docId);
+                        await FB.setDoc(ref, op.payload, { merge: true });
+                    } else {
+                        const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', op.coleccion);
+                        await FB.addDoc(colRef, op.payload);
+                    }
+                    exitosos++;
+                } catch(e) {
+                    fallidos.push(op);
+                }
+            }
+            setColaOffline(fallidos);
+            setSincronizandoOffline(false);
+            if (exitosos > 0) {
+                mostrarAviso(`✓ ${exitosos} registro(s) guardados sin señal ya se sincronizaron en la nube.`);
+            }
+        };
+
+        useEffect(() => {
+            const onOn = () => { setEnLinea(true); setTimeout(() => sincronizarColaOffline(), 1200); };
+            const onOff = () => setEnLinea(false);
+            window.addEventListener('online', onOn);
+            window.addEventListener('offline', onOff);
+            return () => { window.removeEventListener('online', onOn); window.removeEventListener('offline', onOff); };
+        }, [colaOffline]);
 
         // ── CONEXIÓN A FIREBASE ──
         useEffect(() => {
@@ -724,6 +1257,7 @@
 
         const limpiarFormNota = () => {
             setEditandoVentaId(null);
+            setEfectivoRecibidoNota('');
             setFormNota(prev => ({
                 fecha: prev.fecha || today,
                 cliente: '',
@@ -958,25 +1492,34 @@
             });
 
             limpiarFormNota();
-            mostrarAviso(`✓ Nota grabada: ${clienteFinal} • $${totalMonto.toFixed(2)}${totalDevUnidades > 0 ? ` • 🔄 ${totalDevUnidades} u. reposición ($0.00)` : ''}`);
+            const sufijoOff = !navigator.onLine ? ' (Guardado sin señal • se sincronizará al volver internet)' : '';
+            mostrarAviso(`✓ Nota grabada: ${clienteFinal} • $${totalMonto.toFixed(2)}${totalDevUnidades > 0 ? ` • 🔄 ${totalDevUnidades} u. reposición ($0.00)` : ''}${sufijoOff}`);
 
-            try {
-                if (window.appDb && window.appId && window.FB) {
+            if (navigator.onLine && window.appDb && window.appId && window.FB) {
+                try {
                     const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ventasNotas');
                     await FB.addDoc(colRef, nuevaVenta);
+                } catch(e) {
+                    encolarOperacionOffline('ventasNotas', nuevaVenta);
                 }
-            } catch(e) {}
+            } else {
+                encolarOperacionOffline('ventasNotas', nuevaVenta);
+            }
 
             if (totalDevUnidades > 0) {
                 const regDev = construirRegDevolucion(linkId);
-                try {
-                    if (window.appDb && window.appId && window.FB) {
+                if (navigator.onLine && window.appDb && window.appId && window.FB) {
+                    try {
                         const colDev = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsDevolucion');
                         await FB.addDoc(colDev, regDev);
-                    } else {
+                    } catch(e) {
                         setDocsDevolucion(prev => [{ id: 'dev_' + Date.now(), ...regDev }, ...prev]);
+                        encolarOperacionOffline('docsDevolucion', regDev);
                     }
-                } catch(e) {}
+                } else {
+                    setDocsDevolucion(prev => [{ id: 'dev_' + Date.now(), ...regDev }, ...prev]);
+                    encolarOperacionOffline('docsDevolucion', regDev);
+                }
             }
         };
 
@@ -1367,48 +1910,87 @@
             } catch(e) {}
         };
 
+        const [clienteHistorialAbierto, setClienteHistorialAbierto] = useState(null);
+        const [vistaHojaRuta, setVistaHojaRuta] = useState('rutas'); // 'rutas' | 'unico'
+
         const hojaDeRutaData = useMemo(() => {
             const todasNotasReales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme);
-            const ordenRutas = ['lunes_alausi', 'martes_canar', 'miercoles_oriente1', 'jueves_oriente2', 'domingo_yunguilla'];
+            const todasDevs = (docsDevolucion || []);
+            // Lunes ahora consolida Lunes + Martes (Cañar/Tambo); Martes queda libre
+            const ordenRutas = ['lunes_alausi', 'miercoles_oriente1', 'jueves_oriente2', 'domingo_yunguilla'];
             const qBusq = normTxt(busquedaHojaRuta);
+
+            // Mapa rápido de devoluciones vinculadas por notaLinkId
+            const devPorLinkId = {};
+            todasDevs.forEach(d => {
+                if (d.notaLinkId) devPorLinkId[d.notaLinkId] = d;
+            });
+
+            // Helper: los registros históricos de Martes (Cañar/El Tambo) se consolidan en la ruta del Lunes
+            const rutaConsolidadaDeFecha = (fechaStr) => {
+                const rId = obtenerRutaPorFecha(fechaStr || today).id;
+                return rId === 'martes_canar' ? 'lunes_alausi' : rId;
+            };
 
             return ordenRutas.map(rid => {
                 const ruta = RUTAS_OFICIALES.find(r => r.id === rid);
-                const fechaMinRuta = ruta?.fechaInicio || FECHA_INICIO_HOJA_RUTA;
 
-                // Todas las notas históricas de esta ruta (se usan para coincidencias y media de compra semanal)
+                // Todas las notas y devoluciones históricas de esta ruta (incluyendo Martes dentro de Lunes)
                 const notasHistoricasRuta = ordenarPorIngreso(
-                    todasNotasReales.filter(v => obtenerRutaPorFecha(v.fecha || today).id === rid)
+                    todasNotasReales.filter(v => rutaConsolidadaDeFecha(v.fecha || today) === rid)
+                );
+                const devsHistoricasRuta = ordenarPorIngreso(
+                    todasDevs.filter(d => rutaConsolidadaDeFecha(d.fecha || today) === rid)
                 );
 
-                // Lista base fija del rutero general de esta ruta:
-                // - Domingo usa el rutero fijo oficial de 17 clientes (o la versión editada por el usuario)
-                // - Otros días usan la versión editada/guardada o se generan automáticamente desde el 7 de dic en orden de visita
+                // Lista base fija del rutero general de esta ruta, consolidando datos anteriores y coincidencias sin duplicados
                 let listaBase = [];
                 if (Array.isArray(ruterosFijos[rid])) {
-                    listaBase = ruterosFijos[rid];
+                    listaBase = ruterosFijos[rid].map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
                 } else if (rid === 'domingo_yunguilla') {
-                    listaBase = RUTERO_FIJO_DOMINGO_DEFAULT;
-                } else {
-                    const notasLimpiasDesdeInicio = notasHistoricasRuta.filter(v => (v.fecha || '') >= fechaMinRuta);
-                    const agrupar = crearAgrupadorClientes();
-                    const seen = {};
-                    notasLimpiasDesdeInicio.filter(v => !esConsumidorFinal(v.cliente)).forEach(v => {
-                        const g = agrupar(v.cliente, rid);
-                        if (!seen[g.key]) {
-                            seen[g.key] = true;
-                            listaBase.push({
-                                id: `${rid}_${listaBase.length + 1}_${normTxt(g.nombre).replace(/\s+/g, '_').slice(0, 18)}`,
-                                nombre: g.nombre,
-                                telefono: '',
-                                datos: (v.ciudad && v.ciudad !== ruta.nombre) ? v.ciudad : '',
-                                aliases: g.variantes || [g.nombre]
-                            });
+                    listaBase = RUTERO_FIJO_DOMINGO_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
+                }
+                // Si es Lunes y había clientes guardados en el antiguo rutero de Martes, fusionarlos por coincidencia
+                if (rid === 'lunes_alausi' && Array.isArray(ruterosFijos['martes_canar'])) {
+                    ruterosFijos['martes_canar'].forEach(cm => {
+                        const match = buscarMejorClienteRutero({ cliente: cm.nombre }, listaBase);
+                        if (match) {
+                            match.aliases = [...new Set([...(match.aliases || []), cm.nombre, ...(cm.aliases || [])])];
+                        } else {
+                            listaBase.push({ ...cm, aliases: [...(cm.aliases || [cm.nombre])] });
                         }
                     });
                 }
 
-                // Coincidencias sobre TODAS las notas de esta ruta para calcular MEDIA DE COMPRA SEMANAL por cliente
+                // Consolidar clientes históricos de notas anteriores de esta ruta que no estén todavía en listaBase (agrupando por coincidencias)
+                const agrupar = crearAgrupadorClientes();
+                const notasConNombre = notasHistoricasRuta.filter(v => !esConsumidorFinal(v.cliente));
+                notasConNombre.forEach(v => {
+                    const match = buscarMejorClienteRutero(v, listaBase);
+                    if (match) {
+                        const nomV = (v.cliente || '').trim();
+                        if (nomV && !(match.aliases || []).includes(nomV)) {
+                            match.aliases = [...(match.aliases || []), nomV];
+                        }
+                        return;
+                    }
+                    const g = agrupar(v.cliente, rid);
+                    const matchGrupo = buscarMejorClienteRutero({ cliente: g.nombre }, listaBase);
+                    if (matchGrupo) {
+                        matchGrupo.aliases = [...new Set([...(matchGrupo.aliases || []), ...(g.variantes || [])])];
+                    } else {
+                        listaBase.push({
+                            id: `${rid}_hist_${listaBase.length + 1}_${normTxt(g.nombre).replace(/\s+/g, '_').slice(0, 18)}`,
+                            nombre: g.nombre,
+                            telefono: '',
+                            datos: (v.ciudad && v.ciudad !== ruta.nombre) ? v.ciudad : '',
+                            aliases: g.variantes || [g.nombre],
+                            consolidadoAuto: true
+                        });
+                    }
+                });
+
+                // Coincidencias sobre TODAS las notas y devoluciones de esta ruta para calcular MEDIA + VENTA REAL + HORA
                 const statsPorId = {};
                 listaBase.forEach(c => {
                     statsPorId[c.id] = {
@@ -1418,12 +2000,22 @@
                         totalP1: 0,
                         totalP2: 0,
                         totalP3: 0,
+                        totalDevUnidades: 0,
+                        totalDevCosto: 0,
+                        totalDevPvd: 0,
+                        totalDevP1: 0,
+                        totalDevP2: 0,
+                        totalDevP3: 0,
                         coincidencias: 0,
                         ultimaFecha: '',
                         horaVisita: '',
-                        ultimoPedido: { p1: 0, p2: 0, p3: 0, monto: 0 }
+                        horasMins: [],
+                        ultimoPedido: { p1: 0, p2: 0, p3: 0, monto: 0 },
+                        historialVisitas: []
                     };
                 });
+
+                const devIdsProcesados = new Set();
 
                 notasHistoricasRuta.forEach(v => {
                     const match = buscarMejorClienteRutero(v, listaBase);
@@ -1432,6 +2024,7 @@
                     const semClave = obtenerSemanaDeFecha(v.fecha || today).clave;
                     const monto = Number(v.totalMonto) || 0;
                     const unids = Number(v.totalUnidades) || 0;
+                    const esSinVenta = !!v.esVisitaSinVenta || (unids === 0 && monto === 0);
                     let q1 = 0, q2 = 0, q3 = 0;
                     (v.items || []).forEach(it => {
                         const pid = normalizarIdProducto(it);
@@ -1441,24 +2034,148 @@
                         if (pid === 'p3') q3 += q;
                     });
 
-                    if (!st.semanas[semClave]) st.semanas[semClave] = { monto: 0, unids: 0, p1: 0, p2: 0, p3: 0 };
-                    st.semanas[semClave].monto += monto;
-                    st.semanas[semClave].unids += unids;
-                    st.semanas[semClave].p1 += q1;
-                    st.semanas[semClave].p2 += q2;
-                    st.semanas[semClave].p3 += q3;
+                    // Extraer devolución vinculada a esta nota (si existe)
+                    let dq1 = 0, dq2 = 0, dq3 = 0, devCosto = 0, devPvd = 0;
+                    const devLink = v.devolucionLinkId ? devPorLinkId[v.devolucionLinkId] : null;
+                    if (devLink) {
+                        devIdsProcesados.add(devLink.id);
+                        (devLink.items || []).forEach(it => {
+                            const pid = normalizarIdProducto(it);
+                            const q = parseInt(it.q) || 0;
+                            const base = PRODUCTOS_POLACA.find(p => p.id === pid);
+                            if (pid === 'p1') dq1 += q;
+                            if (pid === 'p2') dq2 += q;
+                            if (pid === 'p3') dq3 += q;
+                            if (base && q > 0) {
+                                devCosto += q * base.costo;
+                                devPvd += q * base.pvd;
+                            }
+                        });
+                    } else if (Array.isArray(v.devoluciones) && v.devoluciones.length > 0) {
+                        v.devoluciones.forEach(it => {
+                            const pid = normalizarIdProducto(it);
+                            const q = parseInt(it.q) || 0;
+                            const base = PRODUCTOS_POLACA.find(p => p.id === pid);
+                            if (pid === 'p1') dq1 += q;
+                            if (pid === 'p2') dq2 += q;
+                            if (pid === 'p3') dq3 += q;
+                            if (base && q > 0) {
+                                devCosto += q * base.costo;
+                                devPvd += q * base.pvd;
+                            }
+                        });
+                    }
+                    const dqTotal = dq1 + dq2 + dq3;
+                    devCosto = parseFloat(devCosto.toFixed(2));
+                    devPvd = parseFloat(devPvd.toFixed(2));
+
+                    if (!esSinVenta || dqTotal > 0) {
+                        if (!st.semanas[semClave]) st.semanas[semClave] = { monto: 0, unids: 0, p1: 0, p2: 0, p3: 0, devUnids: 0, devCosto: 0 };
+                        st.semanas[semClave].monto += monto;
+                        st.semanas[semClave].unids += unids;
+                        st.semanas[semClave].p1 += q1;
+                        st.semanas[semClave].p2 += q2;
+                        st.semanas[semClave].p3 += q3;
+                        st.semanas[semClave].devUnids += dqTotal;
+                        st.semanas[semClave].devCosto += devCosto;
+                    }
 
                     st.totalMonto += monto;
                     st.totalUnidades += unids;
                     st.totalP1 += q1;
                     st.totalP2 += q2;
                     st.totalP3 += q3;
+                    st.totalDevUnidades += dqTotal;
+                    st.totalDevCosto += devCosto;
+                    st.totalDevPvd += devPvd;
+                    st.totalDevP1 += dq1;
+                    st.totalDevP2 += dq2;
+                    st.totalDevP3 += dq3;
                     st.coincidencias += 1;
-                    if (!st.horaVisita) st.horaVisita = horaDeIngreso(v);
+
+                    const hStr = horaDeIngreso(v);
+                    const hMin = horaAMinutos(hStr);
+                    if (hMin !== null) st.horasMins.push(hMin);
+                    if (!st.horaVisita && hStr && hStr !== '--:--') st.horaVisita = hStr;
                     if ((v.fecha || '') >= st.ultimaFecha) {
                         st.ultimaFecha = v.fecha || '';
-                        st.ultimoPedido = { p1: q1, p2: q2, p3: q3, monto };
+                        st.ultimoPedido = { p1: q1, p2: q2, p3: q3, monto, devUnids: dqTotal, hora: hStr };
                     }
+
+                    st.historialVisitas.push({
+                        id: v.id || ('vis_' + st.historialVisitas.length),
+                        fecha: v.fecha || today,
+                        hora: hStr && hStr !== '--:--' ? hStr.slice(0, 5) : '--:--',
+                        p1: q1, p2: q2, p3: q3,
+                        vendidoUnids: unids,
+                        vendidoMonto: parseFloat(monto.toFixed(2)),
+                        devP1: dq1, devP2: dq2, devP3: dq3,
+                        devUnids: dqTotal,
+                        devCosto,
+                        ventaRealUnids: Math.max(0, unids - dqTotal),
+                        ventaRealMonto: parseFloat(Math.max(0, monto - devCosto).toFixed(2)),
+                        esSinVenta,
+                        ts: claveOrdenIngreso(v)
+                    });
+                });
+
+                // Procesar devoluciones independientes (que no venían vinculadas a una nota de venta)
+                devsHistoricasRuta.forEach(d => {
+                    if (devIdsProcesados.has(d.id)) return;
+                    if (d.notaLinkId && devPorLinkId[d.notaLinkId] && notasHistoricasRuta.some(v => v.devolucionLinkId === d.notaLinkId)) return;
+                    const match = buscarMejorClienteRutero({ cliente: d.cliente }, listaBase);
+                    if (!match || !statsPorId[match.id]) return;
+                    const st = statsPorId[match.id];
+                    const semClave = obtenerSemanaDeFecha(d.fecha || today).clave;
+                    let dq1 = 0, dq2 = 0, dq3 = 0, devCosto = 0, devPvd = 0;
+                    (d.items || []).forEach(it => {
+                        const pid = normalizarIdProducto(it);
+                        const q = parseInt(it.q) || 0;
+                        const base = PRODUCTOS_POLACA.find(p => p.id === pid);
+                        if (pid === 'p1') dq1 += q;
+                        if (pid === 'p2') dq2 += q;
+                        if (pid === 'p3') dq3 += q;
+                        if (base && q > 0) {
+                            devCosto += q * base.costo;
+                            devPvd += q * base.pvd;
+                        }
+                    });
+                    const dqTotal = dq1 + dq2 + dq3;
+                    if (dqTotal <= 0) return;
+                    devCosto = parseFloat(devCosto.toFixed(2));
+                    devPvd = parseFloat(devPvd.toFixed(2));
+
+                    if (!st.semanas[semClave]) st.semanas[semClave] = { monto: 0, unids: 0, p1: 0, p2: 0, p3: 0, devUnids: 0, devCosto: 0 };
+                    st.semanas[semClave].devUnids += dqTotal;
+                    st.semanas[semClave].devCosto += devCosto;
+
+                    st.totalDevUnidades += dqTotal;
+                    st.totalDevCosto += devCosto;
+                    st.totalDevPvd += devPvd;
+                    st.totalDevP1 += dq1;
+                    st.totalDevP2 += dq2;
+                    st.totalDevP3 += dq3;
+
+                    const hStr = horaDeIngreso(d);
+                    const hMin = horaAMinutos(hStr);
+                    if (hMin !== null) st.horasMins.push(hMin);
+                    if ((d.fecha || '') >= st.ultimaFecha) st.ultimaFecha = d.fecha || '';
+
+                    st.historialVisitas.push({
+                        id: d.id || ('devvis_' + st.historialVisitas.length),
+                        fecha: d.fecha || today,
+                        hora: hStr && hStr !== '--:--' ? hStr.slice(0, 5) : '--:--',
+                        p1: 0, p2: 0, p3: 0,
+                        vendidoUnids: 0,
+                        vendidoMonto: 0,
+                        devP1: dq1, devP2: dq2, devP3: dq3,
+                        devUnids: dqTotal,
+                        devCosto,
+                        ventaRealUnids: 0,
+                        ventaRealMonto: parseFloat((-devCosto).toFixed(2)),
+                        esSoloDevolucion: true,
+                        ts: claveOrdenIngreso(d)
+                    });
                 });
 
                 const clientesCompletos = listaBase.map((c, idx) => {
@@ -1471,17 +2188,79 @@
                         p2: numSemanas > 0 ? Math.round(st.totalP2 / numSemanas) : 0,
                         p3: numSemanas > 0 ? Math.round(st.totalP3 / numSemanas) : 0
                     };
+                    const mediaSemanalDevUnidades = numSemanas > 0 ? Math.round(st.totalDevUnidades / numSemanas) : 0;
+                    const mediaSemanalDevCosto = numSemanas > 0 ? parseFloat((st.totalDevCosto / numSemanas).toFixed(2)) : 0;
+                    const mediaSemanalDevProd = {
+                        p1: numSemanas > 0 ? Math.round(st.totalDevP1 / numSemanas) : 0,
+                        p2: numSemanas > 0 ? Math.round(st.totalDevP2 / numSemanas) : 0,
+                        p3: numSemanas > 0 ? Math.round(st.totalDevP3 / numSemanas) : 0
+                    };
+                    // VENTA REAL = Promedio vendido menos devoluciones promedio (rotación real del cliente)
+                    const ventaRealUnidades = Math.max(0, mediaSemanalUnidades - mediaSemanalDevUnidades);
+                    const ventaRealMonto = parseFloat(Math.max(0, mediaSemanalMonto - mediaSemanalDevCosto).toFixed(2));
+                    const ventaRealProd = {
+                        p1: Math.max(0, mediaSemanalProd.p1 - mediaSemanalDevProd.p1),
+                        p2: Math.max(0, mediaSemanalProd.p2 - mediaSemanalDevProd.p2),
+                        p3: Math.max(0, mediaSemanalProd.p3 - mediaSemanalDevProd.p3)
+                    };
+                    const porcentajeDevolucion = st.totalUnidades > 0
+                        ? parseFloat(((st.totalDevUnidades / st.totalUnidades) * 100).toFixed(1))
+                        : 0;
+
+                    // VENTA IDEAL ANTI-CADUCADOS: sugiere exactamente cuánto vender de cada producto para que NO caduque
+                    const calcIdealProd = (vend, dev) => {
+                        if (vend <= 0) return 0;
+                        if (dev <= 0) return vend;
+                        const tasa = dev / vend;
+                        const neto = Math.max(0, vend - dev);
+                        return tasa >= 0.15 ? Math.max(0, Math.floor(neto * 0.95)) : neto;
+                    };
+                    const ventaIdealProd = {
+                        p1: calcIdealProd(mediaSemanalProd.p1, mediaSemanalDevProd.p1),
+                        p2: calcIdealProd(mediaSemanalProd.p2, mediaSemanalDevProd.p2),
+                        p3: calcIdealProd(mediaSemanalProd.p3, mediaSemanalDevProd.p3)
+                    };
+                    const ventaIdealUnidades = ventaIdealProd.p1 + ventaIdealProd.p2 + ventaIdealProd.p3;
+                    const ventaIdealMonto = parseFloat(((ventaIdealProd.p1 * 0.42) + (ventaIdealProd.p2 * 0.84) + (ventaIdealProd.p3 * 1.04)).toFixed(2));
+                    const alertaCaducado = porcentajeDevolucion >= 15 ? 'ALTA' : (porcentajeDevolucion >= 5 ? 'MEDIA' : 'BAJA');
+
+                    const horaPromedioMins = st.horasMins.length > 0
+                        ? Math.round(st.horasMins.reduce((a, b) => a + b, 0) / st.horasMins.length)
+                        : null;
+                    const horaPromedioVisita = horaPromedioMins !== null ? minutosAHora(horaPromedioMins) : '';
+
+                    const historialVisitas = [...st.historialVisitas].sort((a, b) => (b.fecha.localeCompare(a.fecha) || (b.ts - a.ts)));
+
                     return {
                         ...c,
+                        rutaId: rid,
+                        rutaDia: ruta.dia,
+                        rutaNombre: ruta.nombre,
                         ordenVisita: idx + 1,
                         semanasConCompra: numSemanas,
                         coincidencias: st.coincidencias,
                         mediaSemanalMonto,
                         mediaSemanalUnidades,
                         mediaSemanalProd,
+                        totalDevUnidades: st.totalDevUnidades,
+                        totalDevCosto: parseFloat(st.totalDevCosto.toFixed(2)),
+                        mediaSemanalDevUnidades,
+                        mediaSemanalDevCosto,
+                        mediaSemanalDevProd,
+                        ventaRealUnidades,
+                        ventaRealMonto,
+                        ventaRealProd,
+                        ventaIdealProd,
+                        ventaIdealUnidades,
+                        ventaIdealMonto,
+                        alertaCaducado,
+                        porcentajeDevolucion,
                         ultimaFecha: st.ultimaFecha,
                         horaVisita: st.horaVisita,
-                        ultimoPedido: st.ultimoPedido
+                        horaPromedioVisita,
+                        horaPromedioMins,
+                        ultimoPedido: st.ultimoPedido,
+                        historialVisitas
                     };
                 });
 
@@ -1496,6 +2275,9 @@
 
                 const mediaSemanalRutaMonto = parseFloat(clientesCompletos.reduce((a, c) => a + c.mediaSemanalMonto, 0).toFixed(2));
                 const mediaSemanalRutaUnidades = clientesCompletos.reduce((a, c) => a + c.mediaSemanalUnidades, 0);
+                const ventaRealRutaMonto = parseFloat(clientesCompletos.reduce((a, c) => a + c.ventaRealMonto, 0).toFixed(2));
+                const ventaRealRutaUnidades = clientesCompletos.reduce((a, c) => a + c.ventaRealUnidades, 0);
+                const mediaSemanalRutaDevUnidades = clientesCompletos.reduce((a, c) => a + c.mediaSemanalDevUnidades, 0);
 
                 return {
                     ruta,
@@ -1503,10 +2285,74 @@
                     clientes,
                     totalClientes: clientesCompletos.length,
                     mediaSemanalRutaMonto,
-                    mediaSemanalRutaUnidades
+                    mediaSemanalRutaUnidades,
+                    ventaRealRutaMonto,
+                    ventaRealRutaUnidades,
+                    mediaSemanalRutaDevUnidades
                 };
             });
-        }, [ventasNotas, ruterosFijos, busquedaHojaRuta, today]);
+        }, [ventasNotas, docsDevolucion, ruterosFijos, busquedaHojaRuta, today]);
+
+        // Reordena automáticamente una ruta según la hora promedio real de visita de cada cliente
+        const ordenarRutaPorHoraVisita = async (rutaId) => {
+            const rutaObj = hojaDeRutaData.find(r => r.ruta.id === rutaId);
+            if (!rutaObj || rutaObj.clientes.length < 2) {
+                mostrarAviso("No hay suficientes clientes con hora de visita registrada en esta ruta.");
+                return;
+            }
+            const conHora = rutaObj.clientes.filter(c => c.horaPromedioMins !== null);
+            if (conHora.length === 0) {
+                setError("Todavía no hay horas de visita registradas para ordenar esta ruta.");
+                return;
+            }
+            const ordenados = [...rutaObj.clientes].sort((a, b) => {
+                if (a.horaPromedioMins !== null && b.horaPromedioMins !== null) {
+                    return a.horaPromedioMins - b.horaPromedioMins;
+                }
+                if (a.horaPromedioMins !== null) return -1;
+                if (b.horaPromedioMins !== null) return 1;
+                return a.ordenVisita - b.ordenVisita;
+            }).map(c => ({
+                id: c.id,
+                nombre: c.nombre,
+                telefono: c.telefono || '',
+                datos: c.datos || '',
+                aliases: c.aliases || [c.nombre]
+            }));
+            await guardarRuteroRuta(rutaId, ordenados);
+            mostrarAviso(`✓ Ruta ${rutaObj.ruta.dia} ordenada cronológicamente por hora de visita (${conHora.length} paradas con hora)`);
+        };
+
+        // ── LISTADO ÚNICO CONSOLIDADO DE TODOS LOS CLIENTES (SIN DUPLICADOS POR COINCIDENCIAS) ──
+        const listadoUnicoClientes = useMemo(() => {
+            const todos = [];
+            hojaDeRutaData.forEach(r => {
+                r.clientes.forEach(c => {
+                    const dup = buscarMejorClienteRutero({ cliente: c.nombre }, todos);
+                    if (!dup) {
+                        todos.push(c);
+                    }
+                });
+            });
+            return todos;
+        }, [hojaDeRutaData]);
+
+        // Consolida en firme todos los clientes históricos (incluyendo Martes → Lunes) dentro del rutero oficial
+        const consolidarTodosLosClientesEnRutero = async () => {
+            let totalGuardados = 0;
+            for (const r of hojaDeRutaData) {
+                const limpia = r.listaBase.map(c => ({
+                    id: c.id,
+                    nombre: c.nombre,
+                    telefono: c.telefono || '',
+                    datos: c.datos || '',
+                    aliases: [...new Set([c.nombre, ...(c.aliases || [])].filter(Boolean))]
+                }));
+                totalGuardados += limpia.length;
+                await guardarRuteroRuta(r.ruta.id, limpia);
+            }
+            mostrarAviso(`✓ Consolidado un solo listado oficial de ${totalGuardados} clientes (Lunes+Martes unidos en Lunes, Martes Libre).`);
+        };
 
         const obtenerListaEditableRuta = (rutaId) => {
             const encontrado = hojaDeRutaData.find(r => r.ruta.id === rutaId);
@@ -1648,13 +2494,20 @@
                     mostrarAviso(`✓ Carga del día actualizada (${ciudadCarga} • ${totalUnids} u.)`);
                 } else {
                     const nuevoId = 'carga_' + Date.now();
-                    if (window.appDb && window.appId && window.FB) {
-                        const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos');
-                        await FB.addDoc(colRef, { ...payload, createdAt: new Date().toISOString() });
+                    const cargaDoc = { ...payload, createdAt: new Date().toISOString() };
+                    if (navigator.onLine && window.appDb && window.appId && window.FB) {
+                        try {
+                            const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos');
+                            await FB.addDoc(colRef, cargaDoc);
+                        } catch(e) {
+                            setCargas(prev => [{ id: nuevoId, ...cargaDoc }, ...prev]);
+                            encolarOperacionOffline('despachos', cargaDoc);
+                        }
                     } else {
-                        setCargas(prev => [{ id: nuevoId, ...payload }, ...prev]);
+                        setCargas(prev => [{ id: nuevoId, ...cargaDoc }, ...prev]);
+                        encolarOperacionOffline('despachos', cargaDoc);
                     }
-                    mostrarAviso(`✓ Carga del día registrada: ${ciudadCarga} (${totalUnids} u.)`);
+                    mostrarAviso(`✓ Carga del día registrada: ${ciudadCarga} (${totalUnids} u.)${!navigator.onLine ? ' • Sin señal (local)' : ''}`);
                 }
                 setFormCargaDia({ fecha: fechaCarga, ciudad: '', p1: '', p2: '', p3: '' });
                 setMostrarFormCarga(false);
@@ -2067,13 +2920,20 @@
                     setEditandoGastoId(null);
                     mostrarAviso(`✓ Gasto actualizado: ${desc} ($${monto.toFixed(2)})`);
                 } else {
-                    if (window.appDb && window.appId && window.FB) {
-                        const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsGasto');
-                        await FB.addDoc(colRef, { ...gastoObj, createdAt: new Date().toISOString() });
+                    const gastoDoc = { ...gastoObj, createdAt: new Date().toISOString() };
+                    if (navigator.onLine && window.appDb && window.appId && window.FB) {
+                        try {
+                            const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsGasto');
+                            await FB.addDoc(colRef, gastoDoc);
+                        } catch(e) {
+                            setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoDoc }, ...prev]);
+                            encolarOperacionOffline('docsGasto', gastoDoc);
+                        }
                     } else {
-                        setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoObj }, ...prev]);
+                        setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoDoc }, ...prev]);
+                        encolarOperacionOffline('docsGasto', gastoDoc);
                     }
-                    mostrarAviso(`✓ Gasto agregado al día (${fechaGastoFinal}): ${desc} ($${monto.toFixed(2)})`);
+                    mostrarAviso(`✓ Gasto agregado al día (${fechaGastoFinal}): ${desc} ($${monto.toFixed(2)})${!navigator.onLine ? ' • Sin señal (local)' : ''}`);
                 }
                 setFechaCajaDia(fechaGastoFinal);
                 setFormGastoAgil({ fecha: fechaGastoFinal, descripcion: '', monto: '' });
@@ -2802,13 +3662,815 @@
             XLSX.writeFile(wb, `Caja_Utilidad_AndresCardenas_${today}.xlsx`);
         };
 
-        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (5 PESTAÑAS ÁGILES) ──
+        // ═══════════════════════════════════════════════════════════════════════════
+        // 6. ASISTENTE DE VOZ IA EN TIEMPO REAL (CONVERSACIÓN DE CARGAS, VISITAS, COBRO Y SALDO)
+        // ═══════════════════════════════════════════════════════════════════════════
+        const [vozActiva, setVozActiva] = useState(true);
+        const [modoManosLibres, setModoManosLibres] = useState(false);
+        const [autoGuardarVoz, setAutoGuardarVoz] = useState(false);
+        const [escuchandoVoz, setEscuchandoVoz] = useState(false);
+        const [procesandoVoz, setProcesandoVoz] = useState(false);
+        const [textoParcialVoz, setTextoParcialVoz] = useState('');
+        const [inputChatVoz, setInputChatVoz] = useState('');
+        const [borradorVoz, setBorradorVoz] = useState(null);
+        const [mostrarConfigIA, setMostrarConfigIA] = useState(false);
+        const [geminiApiKey, setGeminiApiKey] = useState(() => {
+            try { return localStorage.getItem('austropolaca_gemini_key_v1') || ''; } catch(e) { return ''; }
+        });
+        const [mensajesVoz, setMensajesVoz] = useState(() => ([
+            {
+                id: 'bienvenida_ia',
+                rol: 'ia',
+                hora: horaCortaActual(),
+                texto: '¡Hola Andrés! Soy tu Asistente de Voz IA. Dicta tu carga del día o cada visita y te diré al instante cuánto cobrar, guardaré la hora exacta para tu ruta y cuánto te falta por vender.',
+                detalle: 'Ejemplos: "Cargo 400 pequeños, 200 grandes y 20 botellas" • "Panadería Kprichos 30 pequeños, 15 grandes y 2 devoluciones de 165" • "¿Cuánto me falta por vender?"'
+            }
+        ]));
+
+        const recognitionRef = useRef(null);
+        const chatEndRef = useRef(null);
+        const procesarEntradaVozRef = useRef(null);
+        const modoManosLibresRef = useRef(modoManosLibres);
+        const vozActivaRef = useRef(vozActiva);
+        useEffect(() => { modoManosLibresRef.current = modoManosLibres; }, [modoManosLibres]);
+        useEffect(() => { vozActivaRef.current = vozActiva; }, [vozActiva]);
+        useEffect(() => {
+            if (chatEndRef.current && activeTab === 'asistenteIA') {
+                chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+            }
+        }, [mensajesVoz, textoParcialVoz, borradorVoz, activeTab]);
+
+        const soporteReconocimientoVoz = typeof window !== 'undefined' && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+        // Todos los clientes conocidos del rutero (priorizando los de la ruta del día activo)
+        const todosClientesParaVoz = useMemo(() => {
+            const rutaActivaId = obtenerRutaPorFecha(formNota.fecha || today).id;
+            const deHoy = hojaDeRutaData.find(r => r.ruta.id === rutaActivaId)?.clientes || [];
+            const otros = hojaDeRutaData.filter(r => r.ruta.id !== rutaActivaId).flatMap(r => r.clientes || []);
+            return [...deHoy, ...otros];
+        }, [hojaDeRutaData, formNota.fecha, today]);
+
+        const agregarMensajeVoz = (rol, texto, extras = {}) => {
+            setMensajesVoz(prev => [...prev.slice(-45), {
+                id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                rol,
+                hora: horaCortaActual(),
+                texto,
+                ...extras
+            }]);
+        };
+
+        const iniciarEscuchaVoz = () => {
+            if (!soporteReconocimientoVoz) {
+                setError("Tu navegador no soporta dictado por voz (usa Chrome/Edge o escribe en el chat).");
+                return;
+            }
+            try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e) {}
+            if (recognitionRef.current) {
+                try { recognitionRef.current.abort(); } catch(e) {}
+            }
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const rec = new SR();
+            rec.lang = 'es-EC';
+            rec.continuous = false;
+            rec.interimResults = true;
+            rec.maxAlternatives = 1;
+
+            let textoFinalCapturado = '';
+
+            rec.onstart = () => {
+                setEscuchandoVoz(true);
+                setTextoParcialVoz('');
+            };
+            rec.onresult = (event) => {
+                let interim = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const tr = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        textoFinalCapturado += (textoFinalCapturado ? ' ' : '') + tr;
+                    } else {
+                        interim += tr;
+                    }
+                }
+                setTextoParcialVoz((textoFinalCapturado + ' ' + interim).trim());
+            };
+            rec.onerror = (event) => {
+                setEscuchandoVoz(false);
+                if (event.error === 'not-allowed') {
+                    setError("Permiso de micrófono bloqueado. Actívalo en la barra del navegador para dictar.");
+                }
+            };
+            rec.onend = () => {
+                setEscuchandoVoz(false);
+                const finalLimpio = textoFinalCapturado.trim();
+                setTextoParcialVoz('');
+                if (finalLimpio && procesarEntradaVozRef.current) {
+                    procesarEntradaVozRef.current(finalLimpio);
+                }
+            };
+            recognitionRef.current = rec;
+            try {
+                rec.start();
+            } catch(e) {
+                setEscuchandoVoz(false);
+            }
+        };
+
+        const detenerEscuchaVoz = () => {
+            if (recognitionRef.current) {
+                try { recognitionRef.current.stop(); } catch(e) {}
+            }
+            setEscuchandoVoz(false);
+        };
+
+        const hablarRespuestaVoz = (textoHablado) => {
+            if (!vozActivaRef.current || typeof window === 'undefined' || !window.speechSynthesis) {
+                if (modoManosLibresRef.current) {
+                    setTimeout(() => iniciarEscuchaVoz(), 450);
+                }
+                return;
+            }
+            try {
+                window.speechSynthesis.cancel();
+                const limpio = String(textoHablado || '').replace(/[*_#✅✓↩️📊🚚🕒⚡💰]/g, '').replace(/\s+/g, ' ').trim();
+                const utt = new SpeechSynthesisUtterance(limpio);
+                utt.lang = 'es-EC';
+                utt.rate = 1.06;
+                const voces = window.speechSynthesis.getVoices() || [];
+                const vozEs = voces.find(v => /^es-(EC|CO|PE|MX|419)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
+                if (vozEs) utt.voice = vozEs;
+                utt.onend = () => {
+                    if (modoManosLibresRef.current) {
+                        setTimeout(() => iniciarEscuchaVoz(), 400);
+                    }
+                };
+                window.speechSynthesis.speak(utt);
+            } catch(e) {}
+        };
+
+        // Helper para construir texto claro de cuánto falta por vender en el camión
+        const construirTextoRestanteCamion = (deltaSalida = { p1: 0, p2: 0, p3: 0 }, deltaCarga = { p1: 0, p2: 0, p3: 0 }) => {
+            const c1 = resumenCargaVsVentaDia.cargado.p1 + (deltaCarga.p1 || 0);
+            const c2 = resumenCargaVsVentaDia.cargado.p2 + (deltaCarga.p2 || 0);
+            const c3 = resumenCargaVsVentaDia.cargado.p3 + (deltaCarga.p3 || 0);
+            const totalC = c1 + c2 + c3;
+            const r1 = resumenCargaVsVentaDia.restante.p1 + (deltaCarga.p1 || 0) - (deltaSalida.p1 || 0);
+            const r2 = resumenCargaVsVentaDia.restante.p2 + (deltaCarga.p2 || 0) - (deltaSalida.p2 || 0);
+            const r3 = resumenCargaVsVentaDia.restante.p3 + (deltaCarga.p3 || 0) - (deltaSalida.p3 || 0);
+            const totalR = r1 + r2 + r3;
+            const valR = parseFloat(((Math.max(0, r1) * 0.42) + (Math.max(0, r2) * 0.84) + (Math.max(0, r3) * 1.04)).toFixed(2));
+            if (totalC <= 0) {
+                return {
+                    tieneCarga: false,
+                    r1, r2, r3, totalR, valR,
+                    frase: 'Aún no registras la carga del camión de hoy. Dicta por ejemplo: "Cargo 400 pequeños, 200 grandes y 20 botellas".'
+                };
+            }
+            const partes = [];
+            if (r1 !== 0) partes.push(`${r1} de 165g`);
+            if (r2 !== 0) partes.push(`${r2} de 340g`);
+            if (r3 !== 0) partes.push(`${r3} botellas`);
+            if (totalR <= 0) {
+                return {
+                    tieneCarga: true,
+                    r1, r2, r3, totalR, valR,
+                    frase: '¡Excelente! Ya vendiste el 100% de tu carga de hoy.'
+                };
+            }
+            return {
+                tieneCarga: true,
+                r1, r2, r3, totalR, valR,
+                frase: `Te faltan por vender ${partes.join(', ')} (${totalR} u., equivalentes a $${valR.toFixed(2)}).`
+            };
+        };
+
+        // Guarda una visita/venta/devolución dictada por voz directamente en Firebase + localStorage y actualiza el rutero si es cliente nuevo
+        const confirmarYGuardarBorradorVoz = async (borradorParam = null) => {
+            const b = borradorParam || borradorVoz;
+            if (!b) return;
+            const fechaTrabajo = formNota.fecha || today;
+            const rutaDia = obtenerRutaPorFecha(fechaTrabajo);
+            const horaExacta = b.hora || new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const horaCorta = horaExacta.slice(0, 5);
+
+            // CASO A: CARGA DEL CAMIÓN
+            if (b.tipo === 'carga') {
+                const q1 = parseInt(b.p1) || 0;
+                const q2 = parseInt(b.p2) || 0;
+                const q3 = parseInt(b.p3) || 0;
+                const totalUnids = q1 + q2 + q3;
+                const ciudadCarga = b.ciudad || rutaDia.nombre || 'Ruta del Día';
+                const itemsCarga = [
+                    { id: 'p1', nombreCorto: 'Vaso 165g', q: q1, costo: 0.31, pvd: 0.42 },
+                    { id: 'p2', nombreCorto: 'Vaso 340g', q: q2, costo: 0.70, pvd: 0.84 },
+                    { id: 'p3', nombreCorto: 'Botella 1/2 Litro', q: q3, costo: 0.89, pvd: 1.04 }
+                ];
+                const valorVentaEsperado = parseFloat(((q1 * 0.42) + (q2 * 0.84) + (q3 * 1.04)).toFixed(2));
+                const costoTotalCarga = parseFloat(((q1 * 0.31) + (q2 * 0.70) + (q3 * 0.89)).toFixed(2));
+                const payload = {
+                    fecha: fechaTrabajo,
+                    hora: horaExacta,
+                    horaIngreso: horaExacta,
+                    ciudad: ciudadCarga,
+                    rutaNombre: ciudadCarga,
+                    p1: q1, p2: q2, p3: q3,
+                    items: itemsCarga,
+                    totalUnidades: totalUnids,
+                    valorVentaEsperado,
+                    costoTotalCarga,
+                    dictadoPorVoz: true,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString()
+                };
+                try {
+                    if (window.appDb && window.appId && window.FB) {
+                        const colRef = FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'despachos');
+                        await FB.addDoc(colRef, payload);
+                    } else {
+                        setCargas(prev => [{ id: 'carga_' + Date.now(), ...payload }, ...prev]);
+                    }
+                    setBorradorVoz(null);
+                    const rest = construirTextoRestanteCamion({ p1: 0, p2: 0, p3: 0 }, { p1: q1, p2: q2, p3: q3 });
+                    const respTxt = `✅ Carga registrada a las ${horaCorta}: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalUnids} u. • Meta de venta $${valorVentaEsperado.toFixed(2)}). ${rest.frase}`;
+                    agregarMensajeVoz('ia', respTxt, { tipoTarjeta: 'carga_guardada', monto: valorVentaEsperado, restante: rest });
+                    hablarRespuestaVoz(`Carga registrada. Total ${totalUnids} unidades, meta de venta ${valorVentaEsperado.toFixed(2)} dólares. ¡Buena ruta!`);
+                    mostrarAviso(`✓ Carga por voz grabada: ${totalUnids} u. ($${valorVentaEsperado.toFixed(2)})`);
+                } catch(e) {
+                    setError("Error al guardar carga por voz: " + (e.message || e));
+                }
+                return;
+            }
+
+            // CASO B: GASTO DEL DÍA
+            if (b.tipo === 'gasto') {
+                const gastoObj = {
+                    fecha: fechaTrabajo,
+                    categoria: 'operativo',
+                    concepto: b.descripcion,
+                    notas: b.descripcion,
+                    monto: parseFloat((b.monto || 0).toFixed(2)),
+                    dictadoPorVoz: true,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString()
+                };
+                try {
+                    if (window.appDb && window.appId && window.FB) {
+                        await FB.addDoc(FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsGasto'), gastoObj);
+                    } else {
+                        setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoObj }, ...prev]);
+                    }
+                    setBorradorVoz(null);
+                    const respTxt = `✅ Gasto registrado: ${b.descripcion} por $${gastoObj.monto.toFixed(2)}.`;
+                    agregarMensajeVoz('ia', respTxt);
+                    hablarRespuestaVoz(`Gasto de ${b.descripcion} por ${gastoObj.monto.toFixed(2)} dólares registrado.`);
+                    mostrarAviso(`✓ Gasto por voz: ${b.descripcion} ($${gastoObj.monto.toFixed(2)})`);
+                } catch(e) {
+                    setError("Error al guardar gasto por voz: " + (e.message || e));
+                }
+                return;
+            }
+
+            // CASO C: VISITA / VENTA + DEVOLUCIONES (o VISITA SIN VENTA)
+            if (b.tipo === 'visita_venta') {
+                const v1 = parseInt(b.venta?.p1) || 0;
+                const v2 = parseInt(b.venta?.p2) || 0;
+                const v3 = parseInt(b.venta?.p3) || 0;
+                const d1 = parseInt(b.devoluciones?.p1) || 0;
+                const d2 = parseInt(b.devoluciones?.p2) || 0;
+                const d3 = parseInt(b.devoluciones?.p3) || 0;
+                const totalVentaUnids = v1 + v2 + v3;
+                const totalDevUnids = d1 + d2 + d3;
+
+                const clienteFinal = (b.cliente || '').trim() || 'Consumidor Final';
+                const ciudadFinal = (b.ciudad || '').trim() || rutaDia.nombre;
+                const semanaInfo = obtenerSemanaDeFecha(fechaTrabajo);
+
+                // Si es cliente con nombre y no está en el rutero de la ruta actual, agregarlo automáticamente para construir la ruta!
+                let ruteroClienteIdFinal = b.ruteroClienteId || null;
+                let agregadoARuta = false;
+                if (!esConsumidorFinal(clienteFinal) && rutaDia.id !== 'viernes_sabado_libre') {
+                    const listaActualRuta = obtenerListaEditableRuta(rutaDia.id);
+                    const yaExiste = buscarMejorClienteRutero({ cliente: clienteFinal, ruteroClienteId: ruteroClienteIdFinal }, listaActualRuta);
+                    if (yaExiste) {
+                        ruteroClienteIdFinal = yaExiste.id;
+                    } else {
+                        const nuevoCli = {
+                            id: `cli_${rutaDia.id}_${Date.now()}`,
+                            nombre: clienteFinal,
+                            telefono: '',
+                            datos: ciudadFinal !== rutaDia.nombre ? ciudadFinal : '',
+                            aliases: [clienteFinal]
+                        };
+                        ruteroClienteIdFinal = nuevoCli.id;
+                        agregadoARuta = true;
+                        guardarRuteroRuta(rutaDia.id, [...listaActualRuta, nuevoCli]);
+                    }
+                }
+
+                const itemsDevCompletos = PRODUCTOS_POLACA.map(p => {
+                    const q = p.id === 'p1' ? d1 : (p.id === 'p2' ? d2 : d3);
+                    return {
+                        id: p.id, codigo: p.codigo, nombre: p.nombre, nombreCorto: p.nombreCorto, peso: p.peso,
+                        q, costo: p.costo, pvd: p.pvd,
+                        totalCosto: parseFloat((q * p.costo).toFixed(2)),
+                        totalPvd: parseFloat((q * p.pvd).toFixed(2))
+                    };
+                });
+                const itemsDevValidos = itemsDevCompletos.filter(it => it.q > 0);
+                const perdidaCostoDev = parseFloat(itemsDevValidos.reduce((a, x) => a + x.totalCosto, 0).toFixed(2));
+                const perdidaVentaDev = parseFloat(itemsDevValidos.reduce((a, x) => a + x.totalPvd, 0).toFixed(2));
+
+                // Solo devolución (sin venta y no es visita sin venta)
+                if (totalVentaUnids === 0 && totalDevUnids > 0) {
+                    const regDev = {
+                        fecha: fechaTrabajo, hora: horaExacta, horaIngreso: horaExacta, timestamp: Date.now(),
+                        cliente: clienteFinal, ruteroClienteId: ruteroClienteIdFinal, ciudad: ciudadFinal,
+                        vendedor: `Andrés Cárdenas (${rutaDia.nombre})`, rutaId: rutaDia.id, rutaNombre: rutaDia.nombre,
+                        motivo: 'reposicion', motivoDetalle: `Reposición dictada por voz a ${clienteFinal} ($0.00)`,
+                        esReposicion: true, valorCobrado: 0, items: itemsDevCompletos, tipoValoracion: 'costo',
+                        totalUnidades: totalDevUnids, perdidaCosto: perdidaCostoDev, perdidaVenta: perdidaVentaDev,
+                        perdidaTotal: perdidaCostoDev, dictadoPorVoz: true, createdAt: new Date().toISOString()
+                    };
+                    try {
+                        if (window.appDb && window.appId && window.FB) {
+                            await FB.addDoc(FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsDevolucion'), regDev);
+                        } else {
+                            setDocsDevolucion(prev => [{ id: 'dev_' + Date.now(), ...regDev }, ...prev]);
+                        }
+                        setBorradorVoz(null);
+                        const rest = construirTextoRestanteCamion({ p1: d1, p2: d2, p3: d3 });
+                        const respTxt = `✅ Reposición/devolución registrada a las ${horaCorta} en ${clienteFinal}: ${totalDevUnids} u. (cobro $0.00). ${rest.frase}`;
+                        agregarMensajeVoz('ia', respTxt, { tipoTarjeta: 'venta_guardada', monto: 0, horaVisita: horaCorta, restante: rest });
+                        hablarRespuestaVoz(`Devolución de ${totalDevUnids} unidades en ${clienteFinal} registrada a las ${horaCorta}. Cobro cero dólares. ${rest.frase}`);
+                        mostrarAviso(`✓ Devolución por voz grabada: ${clienteFinal}`);
+                    } catch(e) { setError("Error al guardar devolución: " + (e.message || e)); }
+                    return;
+                }
+
+                // Venta normal (con o sin devoluciones) o Visita sin venta (para registrar hora de ruta)
+                const itemsProcesados = PRODUCTOS_POLACA.map(p => {
+                    const q = p.id === 'p1' ? v1 : (p.id === 'p2' ? v2 : v3);
+                    return {
+                        id: p.id, codigo: p.codigo, nombre: p.nombre, nombreCorto: p.nombreCorto, peso: p.peso,
+                        costo: p.costo, pvd: p.pvd, q,
+                        subtotal: parseFloat((q * p.pvd).toFixed(2)),
+                        subtotalCosto: parseFloat((q * p.costo).toFixed(2)),
+                        utilidad: parseFloat(((p.pvd - p.costo) * q).toFixed(2))
+                    };
+                }).filter(it => it.q > 0);
+
+                const totalMonto = parseFloat(itemsProcesados.reduce((a, x) => a + x.subtotal, 0).toFixed(2));
+                const totalCosto = parseFloat(itemsProcesados.reduce((a, x) => a + x.subtotalCosto, 0).toFixed(2));
+                const utilidadBruta = parseFloat((totalMonto - totalCosto).toFixed(2));
+                const localId = 'vn_' + Date.now();
+                const linkId = totalDevUnids > 0 ? ('link_' + Date.now()) : null;
+                const numNota = `NV-${String((ventasNotas.length || 0) + 1).padStart(4, '0')}`;
+
+                const nuevaVenta = {
+                    id: localId, localId, firestoreId: localId, numeroNota: numNota,
+                    fecha: fechaTrabajo, hora: horaExacta, horaIngreso: horaExacta, timestamp: Date.now(),
+                    semanaClave: semanaInfo.clave, semanaEtiqueta: semanaInfo.etiqueta,
+                    rutaDia: rutaDia.nombre, cliente: clienteFinal, ruteroClienteId: ruteroClienteIdFinal,
+                    ciudad: ciudadFinal, direccion: ciudadFinal,
+                    totalUnidades: totalVentaUnids, totalMonto, totalCosto, utilidadBruta,
+                    items: itemsProcesados, devoluciones: itemsDevValidos,
+                    totalDevolucionUnidades: totalDevUnids, devolucionLinkId: linkId,
+                    esVisitaSinVenta: !!b.esSinVenta && totalVentaUnids === 0,
+                    dictadoPorVoz: true, createdAt: new Date().toISOString()
+                };
+
+                setVentasNotas(prev => {
+                    const nuevaLista = [nuevaVenta, ...prev];
+                    try { localStorage.setItem('austropolaca_ventas_notas_v1', JSON.stringify(nuevaLista)); } catch(e) {}
+                    return nuevaLista;
+                });
+
+                try {
+                    if (window.appDb && window.appId && window.FB) {
+                        const docRef = await FB.addDoc(FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ventasNotas'), nuevaVenta);
+                        if (docRef && docRef.id) {
+                            setVentasNotas(prev => prev.map(v => v.localId === localId ? { ...v, id: docRef.id, firestoreId: docRef.id } : v));
+                        }
+                    }
+                    if (totalDevUnids > 0) {
+                        const regDev = {
+                            fecha: fechaTrabajo, hora: horaExacta, horaIngreso: horaExacta, timestamp: Date.now(),
+                            cliente: clienteFinal, ruteroClienteId: ruteroClienteIdFinal, ciudad: ciudadFinal,
+                            vendedor: `Andrés Cárdenas (${rutaDia.nombre})`, rutaId: rutaDia.id, rutaNombre: rutaDia.nombre,
+                            motivo: 'reposicion', motivoDetalle: `Reposición dictada por voz a ${clienteFinal} ($0.00)`,
+                            esReposicion: true, valorCobrado: 0, items: itemsDevCompletos, tipoValoracion: 'costo',
+                            totalUnidades: totalDevUnids, perdidaCosto: perdidaCostoDev, perdidaVenta: perdidaVentaDev,
+                            perdidaTotal: perdidaCostoDev, notaLinkId: linkId, dictadoPorVoz: true,
+                            createdAt: new Date().toISOString()
+                        };
+                        if (window.appDb && window.appId && window.FB) {
+                            await FB.addDoc(FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsDevolucion'), regDev);
+                        } else {
+                            setDocsDevolucion(prev => [{ id: 'dev_' + Date.now(), ...regDev }, ...prev]);
+                        }
+                    }
+                } catch(e) {
+                    console.warn("Error sincronizando venta por voz:", e);
+                }
+
+                setBorradorVoz(null);
+                const rest = construirTextoRestanteCamion({ p1: v1 + d1, p2: v2 + d2, p3: v3 + d3 });
+                const extraRuta = agregadoARuta ? ` (Agregado a la ruta de ${rutaDia.dia}).` : '';
+                const extraDev = totalDevUnids > 0 ? ` • Devolución: ${totalDevUnids} u. (sin cobro).` : '';
+                const ventaRealVisitaUnids = Math.max(0, totalVentaUnids - totalDevUnids);
+
+                const respTxt = b.esSinVenta && totalVentaUnids === 0
+                    ? `✅ Visita sin venta registrada en ${clienteFinal} a las ${horaCorta}.${extraRuta} ${rest.frase}`
+                    : `✅ Registrado en ${clienteFinal} a las ${horaCorta}. Cobro: $${totalMonto.toFixed(2)} (${totalVentaUnids} u.)${extraDev} Venta real visita: ${ventaRealVisitaUnids} u.${extraRuta} ${rest.frase}`;
+
+                agregarMensajeVoz('ia', respTxt, {
+                    tipoTarjeta: 'venta_guardada',
+                    cliente: clienteFinal,
+                    monto: totalMonto,
+                    horaVisita: horaCorta,
+                    ventaUnids: totalVentaUnids,
+                    devUnids: totalDevUnids,
+                    restante: rest
+                });
+
+                const fraseVoz = b.esSinVenta && totalVentaUnids === 0
+                    ? `Visita sin venta en ${clienteFinal} guardada a las ${horaCorta}. ${rest.frase}`
+                    : `Registrado en ${clienteFinal} a las ${horaCorta}. Cobra ${totalMonto.toFixed(2)} dólares.${totalDevUnids > 0 ? ` Con ${totalDevUnids} devoluciones sin cobro.` : ''} ${rest.frase}`;
+                hablarRespuestaVoz(fraseVoz);
+                mostrarAviso(`✓ Visita por voz grabada: ${clienteFinal} • $${totalMonto.toFixed(2)} (${horaCorta})`);
+            }
+        };
+
+        // Procesa cualquier frase hablada o escrita en la conversación IA
+        const procesarEntradaVoz = async (textoRaw) => {
+            const texto = String(textoRaw || '').trim();
+            if (!texto) return;
+            agregarMensajeVoz('usuario', texto);
+            setProcesandoVoz(true);
+
+            try {
+                const contexto = {
+                    borradorActual: borradorVoz,
+                    clientesRutero: todosClientesParaVoz,
+                    resumenCamion: {
+                        cargado: resumenCargaVsVentaDia.cargado,
+                        vendido: resumenCargaVsVentaDia.vendido,
+                        repuesto: resumenCargaVsVentaDia.repuesto,
+                        restante: resumenCargaVsVentaDia.restante,
+                        valorQueda: resumenCargaVsVentaDia.valorQueda
+                    }
+                };
+
+                let parsed = null;
+                if (geminiApiKey && geminiApiKey.trim().length > 15) {
+                    parsed = await interpretarDictadoConGemini(texto, geminiApiKey.trim(), contexto);
+                }
+                if (!parsed) {
+                    parsed = interpretarDictadoVozLocal(texto, contexto);
+                }
+
+                // 1. CONFIRMAR BORRADOR
+                if (parsed.intent === 'confirmar' && borradorVoz) {
+                    await confirmarYGuardarBorradorVoz(borradorVoz);
+                    return;
+                }
+
+                // 2. CANCELAR BORRADOR
+                if (parsed.intent === 'cancelar') {
+                    setBorradorVoz(null);
+                    const msg = 'Borrador cancelado. Dime la siguiente visita o consulta cuando estés listo.';
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(msg);
+                    return;
+                }
+
+                // 3. CONSULTA: CUÁNTO FALTA POR VENDER
+                if (parsed.intent === 'consulta_restante') {
+                    const rest = construirTextoRestanteCamion();
+                    const msg = `🚚 ${rest.frase}`;
+                    agregarMensajeVoz('ia', msg, { tipoTarjeta: 'saldo', restante: rest });
+                    hablarRespuestaVoz(rest.frase);
+                    return;
+                }
+
+                // 4. CONSULTA: RESUMEN DEL DÍA
+                if (parsed.intent === 'consulta_resumen') {
+                    const rest = construirTextoRestanteCamion();
+                    const d = calculosCajaYUtilidad.diario;
+                    const msg = `💰 Hoy llevas ${resumenTiempoRealAdjunto.totalNotas} visitas, ${resumenTiempoRealAdjunto.totalUnidadesVendidas} u. vendidas por $${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} • Utilidad bruta: $${d.utilidadBrutaVenta.toFixed(2)} • Gastos: $${d.totalGastosManuales.toFixed(2)} • Devoluciones: ${resumenCargaVsVentaDia.totalRepuesto} u. ($${d.totalDevoluciones.toFixed(2)}) • Utilidad Neta: $${d.utilidadNetaReal.toFixed(2)}. ${rest.frase}`;
+                    agregarMensajeVoz('ia', msg, { tipoTarjeta: 'saldo', restante: rest });
+                    hablarRespuestaVoz(`Hoy llevas ${resumenTiempoRealAdjunto.totalNotas} visitas y ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} dólares vendidos, con utilidad neta de ${d.utilidadNetaReal.toFixed(2)} dólares. ${rest.frase}`);
+                    return;
+                }
+
+                // 4b. CONSULTA: UTILIDAD (HOY / SEMANA / MES)
+                if (parsed.intent === 'consulta_utilidad') {
+                    const per = parsed.periodo || 'hoy';
+                    const bloque = per === 'mes' ? calculosCajaYUtilidad.mensual : (per === 'semana' ? calculosCajaYUtilidad.semanal : calculosCajaYUtilidad.diario);
+                    const etiq = per === 'mes' ? 'este mes' : (per === 'semana' ? 'esta semana' : 'hoy');
+                    const msg = `📈 Utilidad de ${etiq}: Venta total $${bloque.ventaTotal.toFixed(2)} • Utilidad bruta $${bloque.utilidadBrutaVenta.toFixed(2)} • Gastos $${bloque.totalGastosManuales.toFixed(2)} • Devoluciones $${bloque.totalDevoluciones.toFixed(2)} • ✅ Utilidad Neta Real: $${bloque.utilidadNetaReal.toFixed(2)}.`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`En ${etiq} vendiste ${bloque.ventaTotal.toFixed(2)} dólares y tu utilidad neta real es ${bloque.utilidadNetaReal.toFixed(2)} dólares.`);
+                    return;
+                }
+
+                // 4c. CONSULTA: VENTAS POR PERÍODO (AYER / SEMANA / MES)
+                if (parsed.intent === 'consulta_ventas_periodo') {
+                    const per = parsed.periodo || 'semana';
+                    if (per === 'ayer') {
+                        const dAyer = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+                        const notasAyer = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === dAyer);
+                        const montoAyer = parseFloat(notasAyer.reduce((a, v) => a + (Number(v.totalMonto) || 0), 0).toFixed(2));
+                        const unidsAyer = notasAyer.reduce((a, v) => a + (Number(v.totalUnidades) || 0), 0);
+                        const msg = `📅 Ayer (${dAyer}) registraste ${notasAyer.length} visitas, ${unidsAyer} unidades vendidas por $${montoAyer.toFixed(2)}.`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`Ayer vendiste ${montoAyer.toFixed(2)} dólares en ${notasAyer.length} visitas, con ${unidsAyer} unidades.`);
+                        return;
+                    }
+                    const bloque = per === 'mes' ? calculosCajaYUtilidad.mensual : calculosCajaYUtilidad.semanal;
+                    const etiq = per === 'mes' ? 'este mes' : 'esta semana';
+                    const msg = `📊 Ventas de ${etiq}: ${bloque.unidadesVendidas} unidades vendidas por $${bloque.ventaTotal.toFixed(2)} (Utilidad neta: $${bloque.utilidadNetaReal.toFixed(2)}).`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`En ${etiq} llevas ${bloque.unidadesVendidas} unidades vendidas por ${bloque.ventaTotal.toFixed(2)} dólares.`);
+                    return;
+                }
+
+                // 4d. CONSULTA: DEVOLUCIONES / CADUCADOS
+                if (parsed.intent === 'consulta_devoluciones') {
+                    if (parsed.esRanking) {
+                        const conDev = [...listadoUnicoClientes].filter(c => c.totalDevUnidades > 0).sort((a, b) => b.porcentajeDevolucion - a.porcentajeDevolucion || b.totalDevUnidades - a.totalDevUnidades).slice(0, 5);
+                        if (conDev.length === 0) {
+                            const msg = '✅ ¡Excelente! Ningún cliente en el listado consolidado tiene devoluciones registradas todavía.';
+                            agregarMensajeVoz('ia', msg);
+                            hablarRespuestaVoz('Ningún cliente tiene devoluciones registradas todavía.');
+                            return;
+                        }
+                        const listaTxt = conDev.map((c, i) => `${i + 1}. ${c.nombre}: ${c.mediaSemanalDevUnidades} u./sem (${c.porcentajeDevolucion}%) → Sugerido ideal: ${c.ventaIdealUnidades} u.`).join('\n');
+                        const msg = `⚠️ Clientes con más devoluciones/caducados:\n${listaTxt}`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`Los clientes con más devoluciones son: ${conDev.slice(0, 3).map(c => `${c.nombre} con ${c.porcentajeDevolucion} por ciento`).join(', ')}.`);
+                        return;
+                    }
+                    const per = parsed.periodo || 'hoy';
+                    const bloque = per === 'mes' ? calculosCajaYUtilidad.mensual : (per === 'semana' ? calculosCajaYUtilidad.semanal : calculosCajaYUtilidad.diario);
+                    const etiq = per === 'mes' ? 'este mes' : (per === 'semana' ? 'esta semana' : 'hoy');
+                    const msg = `↩️ Devoluciones de ${etiq}: $${bloque.totalDevoluciones.toFixed(2)} al costo${per === 'hoy' ? ` (${resumenCargaVsVentaDia.totalRepuesto} unidades repuestas hoy)` : ''}.`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Las devoluciones de ${etiq} suman ${bloque.totalDevoluciones.toFixed(2)} dólares al costo.`);
+                    return;
+                }
+
+                // 4e. CONSULTA: GASTOS
+                if (parsed.intent === 'consulta_gastos') {
+                    const per = parsed.periodo || 'hoy';
+                    const bloque = per === 'mes' ? calculosCajaYUtilidad.mensual : (per === 'semana' ? calculosCajaYUtilidad.semanal : calculosCajaYUtilidad.diario);
+                    const etiq = per === 'mes' ? 'este mes' : (per === 'semana' ? 'esta semana' : 'hoy');
+                    const msg = `🧾 Gastos operativos de ${etiq}: $${bloque.totalGastosManuales.toFixed(2)}.`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Tus gastos de ${etiq} suman ${bloque.totalGastosManuales.toFixed(2)} dólares.`);
+                    return;
+                }
+
+                // 4f. CONSULTA: TOP / MEJORES CLIENTES
+                if (parsed.intent === 'consulta_top_clientes') {
+                    const top = [...listadoUnicoClientes].filter(c => c.ventaRealMonto > 0).sort((a, b) => b.ventaRealMonto - a.ventaRealMonto).slice(0, 5);
+                    if (top.length === 0) {
+                        const msg = 'Todavía no hay suficientes compras registradas para armar el ranking de mejores clientes.';
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(msg);
+                        return;
+                    }
+                    const listaTxt = top.map((c, i) => `${i + 1}. ${c.nombre} (${c.rutaDia}): Venta real $${c.ventaRealMonto.toFixed(2)} (${c.ventaRealUnidades} u. netas)`).join('\n');
+                    const msg = `🏆 Top 5 Mejores Clientes por Venta Real:\n${listaTxt}`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Tus mejores clientes por venta real son: ${top.slice(0, 3).map(c => `${c.nombre} con ${c.ventaRealMonto.toFixed(2)} dólares`).join(', ')}.`);
+                    return;
+                }
+
+                // 4g. CONSULTA: VENTAS POR PRODUCTO
+                if (parsed.intent === 'consulta_productos') {
+                    const prods = resumenTiempoRealAdjunto.porProducto;
+                    const msg = `🥛 Ventas de hoy por producto:\n` + prods.map(p => `• ${p.nombreCorto}: ${p.unidadesVendidas} u. vendidas ($${p.valorCobrado.toFixed(2)})`).join('\n');
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Hoy vendiste ${prods[0].unidadesVendidas} vasos pequeños, ${prods[1].unidadesVendidas} vasos grandes y ${prods[2].unidadesVendidas} botellas.`);
+                    return;
+                }
+
+                // 4h. CONSULTA: PRECIOS OFICIALES
+                if (parsed.intent === 'consulta_precios') {
+                    const msg = `💲 Precios oficiales Avena Polaca (PVD / Costo):\n• Vaso 165g: $0.42 (costo $0.31 • utilidad $0.11)\n• Vaso 340g: $0.84 (costo $0.70 • utilidad $0.14)\n• Botella 1/2 Litro: $1.04 (costo $0.89 • utilidad $0.15)`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz('Vaso de 165 gramos a 42 centavos, vaso de 340 gramos a 84 centavos, y botella de medio litro a un dólar con 4 centavos.');
+                    return;
+                }
+
+                // 5. CONSULTA: QUIÉN SIGUE EN LA RUTA
+                if (parsed.intent === 'consulta_siguiente') {
+                    const rutaActivaId = obtenerRutaPorFecha(formNota.fecha || today).id;
+                    const rutaInfo = hojaDeRutaData.find(r => r.ruta.id === rutaActivaId);
+                    if (!rutaInfo || rutaInfo.clientes.length === 0) {
+                        const msg = 'No hay clientes fijos cargados en la ruta de hoy todavía. A medida que dictes tus visitas, la ruta se irá armando con sus horarios.';
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(msg);
+                        return;
+                    }
+                    const notasHoy = resumenCargaVsVentaDia.notasDelDia || [];
+                    const pendientes = rutaInfo.clientes.filter(cli => !notasHoy.some(n => {
+                        const m = buscarMejorClienteRutero(n, [cli]);
+                        return !!m;
+                    }));
+                    if (pendientes.length === 0) {
+                        const msg = `🎉 ¡Completaste todas las ${rutaInfo.clientes.length} paradas de la ruta de ${rutaInfo.ruta.dia}!`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(msg);
+                        return;
+                    }
+                    const sig = pendientes[0];
+                    const infoProm = sig.semanasConCompra > 0
+                        ? `Su venta real promedio es ${sig.ventaRealUnidades} u. ($${sig.ventaRealMonto.toFixed(2)}): ~${sig.ventaRealProd.p1} de 165g, ~${sig.ventaRealProd.p2} de 340g, ~${sig.ventaRealProd.p3} botellas.`
+                        : 'Aún sin promedio histórico.';
+                    const msg = `📍 Siguiente parada (#${sig.ordenVisita}): ${sig.nombre}${sig.horaPromedioVisita ? ` (hora habitual ${sig.horaPromedioVisita})` : ''}. ${infoProm} Te faltan ${pendientes.length} clientes en ruta.`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Sigue ${sig.nombre}, parada número ${sig.ordenVisita}. ${sig.semanasConCompra > 0 ? `Su venta real promedio es ${sig.ventaRealUnidades} unidades.` : ''} Te faltan ${pendientes.length} clientes.`);
+                    return;
+                }
+
+                // 6. CONSULTA: HISTORIAL / PROMEDIO / VENTA REAL / VENTA IDEAL ANTI-CADUCADOS DE UN CLIENTE
+                if (parsed.intent === 'consulta_cliente') {
+                    const cli = parsed.clienteRutero || buscarMejorClienteRutero({ cliente: parsed.cliente }, todosClientesParaVoz);
+                    if (!cli) {
+                        const msg = `No encontré a "${parsed.cliente || 'ese cliente'}" en el listado consolidado todavía.`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(msg);
+                        return;
+                    }
+                    const avisoCad = cli.alertaCaducado === 'ALTA'
+                        ? '⚠️ Tiene caducados frecuentes; conviene ajustar a la venta ideal.'
+                        : (cli.alertaCaducado === 'MEDIA' ? '⚡ Leve devolución; seguir la venta ideal.' : '✅ Rotación sana sin caducados.');
+                    const msg = `📊 ${cli.nombre} (${cli.rutaDia}${cli.horaPromedioVisita ? ` • 🕒 ${cli.horaPromedioVisita}` : ''}):\n• Prom. venta: ${cli.mediaSemanalUnidades} u. ($${cli.mediaSemanalMonto.toFixed(2)}) • Dev. prom: ${cli.mediaSemanalDevUnidades} u. (${cli.porcentajeDevolucion}%)\n• ✅ Venta Real Neta: ${cli.ventaRealUnidades} u. ($${cli.ventaRealMonto.toFixed(2)})\n• 🎯 Venta Ideal Anti-Caducados: ${cli.ventaIdealProd.p1} de 165g, ${cli.ventaIdealProd.p2} de 340g, ${cli.ventaIdealProd.p3} botellas (~$${cli.ventaIdealMonto.toFixed(2)}). ${avisoCad}`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Para ${cli.nombre} te sugiero vender ${cli.ventaIdealProd.p1} pequeños, ${cli.ventaIdealProd.p2} grandes y ${cli.ventaIdealProd.p3} botellas, unos ${cli.ventaIdealMonto.toFixed(2)} dólares para evitar caducados. Su devolución promedio es ${cli.porcentajeDevolucion} por ciento.`);
+                    return;
+                }
+
+                // 7. CARGA DEL CAMIÓN
+                if (parsed.intent === 'carga') {
+                    const q1 = parseInt(parsed.p1) || 0;
+                    const q2 = parseInt(parsed.p2) || 0;
+                    const q3 = parseInt(parsed.p3) || 0;
+                    const totalU = q1 + q2 + q3;
+                    const valEsp = parseFloat(((q1 * 0.42) + (q2 * 0.84) + (q3 * 1.04)).toFixed(2));
+                    const nuevoBorrador = {
+                        tipo: 'carga',
+                        p1: q1, p2: q2, p3: q3,
+                        ciudad: parsed.ciudad || '',
+                        totalUnidades: totalU,
+                        valorVentaEsperado: valEsp,
+                        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    };
+                    if (autoGuardarVoz) {
+                        await confirmarYGuardarBorradorVoz(nuevoBorrador);
+                    } else {
+                        setBorradorVoz(nuevoBorrador);
+                        const msg = `🚚 Entendido, carga de hoy: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalU} u. • Meta $${valEsp.toFixed(2)}). ¿Confirmas para registrar? Di "Sí" o "Grabar".`;
+                        agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_carga', borrador: nuevoBorrador });
+                        hablarRespuestaVoz(`Carga de ${q1} pequeños, ${q2} grandes y ${q3} botellas. Total ${totalU} unidades. ¿Confirmas para guardar?`);
+                    }
+                    return;
+                }
+
+                // 8. GASTO DEL DÍA
+                if (parsed.intent === 'gasto') {
+                    const nuevoBorrador = {
+                        tipo: 'gasto',
+                        descripcion: parsed.descripcion || 'Gasto de ruta',
+                        monto: parsed.monto || 0,
+                        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    };
+                    if (autoGuardarVoz) {
+                        await confirmarYGuardarBorradorVoz(nuevoBorrador);
+                    } else {
+                        setBorradorVoz(nuevoBorrador);
+                        const msg = `🧾 Gasto: ${nuevoBorrador.descripcion} por $${nuevoBorrador.monto.toFixed(2)}. ¿Lo grabo? Di "Sí" o "Cancelar".`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`Gasto de ${nuevoBorrador.descripcion} por ${nuevoBorrador.monto.toFixed(2)} dólares. ¿Lo guardo?`);
+                    }
+                    return;
+                }
+
+                // 9. MODIFICAR BORRADOR ACTIVO
+                if (parsed.intent === 'modificar_borrador' && borradorVoz && borradorVoz.tipo === 'visita_venta') {
+                    const act = {
+                        ...borradorVoz,
+                        venta: { ...(borradorVoz.venta || { p1: 0, p2: 0, p3: 0 }) },
+                        devoluciones: { ...(borradorVoz.devoluciones || { p1: 0, p2: 0, p3: 0 }) }
+                    };
+                    if (parsed.modo === 'cliente' && parsed.cliente) {
+                        act.cliente = parsed.cliente;
+                        act.ruteroClienteId = parsed.clienteRutero?.id || null;
+                    } else {
+                        const target = parsed.esDevolucion ? act.devoluciones : act.venta;
+                        ['p1', 'p2', 'p3'].forEach(k => {
+                            const val = parseInt(parsed[k]) || 0;
+                            if (val > 0) {
+                                if (parsed.modo === 'sumar') target[k] = (target[k] || 0) + val;
+                                else if (parsed.modo === 'restar') target[k] = Math.max(0, (target[k] || 0) - val);
+                                else target[k] = val;
+                            }
+                        });
+                    }
+                    const montoNuevo = parseFloat(((act.venta.p1 * 0.42) + (act.venta.p2 * 0.84) + (act.venta.p3 * 1.04)).toFixed(2));
+                    const unidsNuevo = act.venta.p1 + act.venta.p2 + act.venta.p3;
+                    const devNuevo = act.devoluciones.p1 + act.devoluciones.p2 + act.devoluciones.p3;
+                    act.totalMonto = montoNuevo;
+                    act.totalUnidades = unidsNuevo;
+                    act.totalDevUnidades = devNuevo;
+                    setBorradorVoz(act);
+                    const msg = `✏️ Actualizado ${act.cliente}: ${act.venta.p1} de 165g, ${act.venta.p2} de 340g, ${act.venta.p3} botellas.${devNuevo > 0 ? ` Devoluciones: ${devNuevo} u.` : ''} Nuevo monto a cobrar: $${montoNuevo.toFixed(2)}. ¿Confirmas?`;
+                    agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_venta', borrador: act });
+                    hablarRespuestaVoz(`Actualizado. El nuevo total a cobrar a ${act.cliente} es ${montoNuevo.toFixed(2)} dólares. ¿Confirmas?`);
+                    return;
+                }
+
+                // 10. VISITA / VENTA + DEVOLUCIONES
+                if (parsed.intent === 'visita_venta') {
+                    const v = {
+                        p1: parseInt(parsed.venta?.p1) || 0,
+                        p2: parseInt(parsed.venta?.p2) || 0,
+                        p3: parseInt(parsed.venta?.p3) || 0
+                    };
+                    const d = {
+                        p1: parseInt(parsed.devoluciones?.p1) || 0,
+                        p2: parseInt(parsed.devoluciones?.p2) || 0,
+                        p3: parseInt(parsed.devoluciones?.p3) || 0
+                    };
+                    const totalMonto = parseFloat(((v.p1 * 0.42) + (v.p2 * 0.84) + (v.p3 * 1.04)).toFixed(2));
+                    const totalUnidades = v.p1 + v.p2 + v.p3;
+                    const totalDevUnidades = d.p1 + d.p2 + d.p3;
+                    const horaAhora = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+                    const nuevoBorrador = {
+                        tipo: 'visita_venta',
+                        cliente: parsed.cliente || 'Consumidor Final',
+                        ruteroClienteId: parsed.clienteRutero?.id || null,
+                        ciudad: parsed.ciudad || '',
+                        venta: v,
+                        devoluciones: d,
+                        esSinVenta: !!parsed.esSinVenta,
+                        totalMonto,
+                        totalUnidades,
+                        totalDevUnidades,
+                        hora: horaAhora,
+                        viaGemini: !!parsed.viaGemini
+                    };
+
+                    if (autoGuardarVoz) {
+                        await confirmarYGuardarBorradorVoz(nuevoBorrador);
+                    } else {
+                        setBorradorVoz(nuevoBorrador);
+                        const partesV = [];
+                        if (v.p1 > 0) partesV.push(`${v.p1} de 165g ($${(v.p1 * 0.42).toFixed(2)})`);
+                        if (v.p2 > 0) partesV.push(`${v.p2} de 340g ($${(v.p2 * 0.84).toFixed(2)})`);
+                        if (v.p3 > 0) partesV.push(`${v.p3} botellas ($${(v.p3 * 1.04).toFixed(2)})`);
+                        const partesD = [];
+                        if (d.p1 > 0) partesD.push(`${d.p1} de 165g`);
+                        if (d.p2 > 0) partesD.push(`${d.p2} de 340g`);
+                        if (d.p3 > 0) partesD.push(`${d.p3} botellas`);
+
+                        const msg = nuevoBorrador.esSinVenta && totalUnidades === 0
+                            ? `🕒 Visita sin venta en ${nuevoBorrador.cliente} (${horaAhora.slice(0, 5)}). ¿La registro para el historial de ruta? Di "Sí" o "Cancelar".`
+                            : `💰 ${nuevoBorrador.cliente} (${horaAhora.slice(0, 5)}): ${partesV.length ? partesV.join(' + ') : 'Solo devolución'}.${partesD.length ? ` ↩️ Devolución: ${partesD.join(', ')} ($0.00).` : ''} TOTAL A COBRAR: $${totalMonto.toFixed(2)}. Di "Sí" para grabar o dime si cambias algo.`;
+
+                        agregarMensajeVoz('ia', msg, { tipoTarjeta: 'borrador_venta', borrador: nuevoBorrador });
+                        const vozTxt = nuevoBorrador.esSinVenta && totalUnidades === 0
+                            ? `Visita sin venta en ${nuevoBorrador.cliente}. ¿La registro?`
+                            : `${nuevoBorrador.cliente}. Total a cobrar: ${totalMonto.toFixed(2)} dólares.${totalDevUnidades > 0 ? ` Con ${totalDevUnidades} devoluciones sin cobro.` : ''} ¿Confirmas para grabar?`;
+                        hablarRespuestaVoz(vozTxt);
+                    }
+                    return;
+                }
+
+                // 11. NO ENTENDIDO
+                const msgNoEntendi = 'No capté los productos o la acción. Prueba decir por ejemplo: "Panadería Kprichos 20 pequeños, 10 grandes y 2 devoluciones de 165", o "Cargo 300 pequeños y 150 grandes", o "¿Cuánto me falta por vender?".';
+                agregarMensajeVoz('ia', msgNoEntendi);
+                hablarRespuestaVoz('No entendí bien el pedido. Repíteme el cliente y las cantidades de pequeños, grandes o botellas.');
+            } finally {
+                setProcesandoVoz(false);
+            }
+        };
+
+        useEffect(() => {
+            procesarEntradaVozRef.current = procesarEntradaVoz;
+        });
+
+        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (6 PESTAÑAS ÁGILES CON VOZ IA) ──
         const tabs = [
+            { id: 'asistenteIA',  icon: 'mic',         label: '0. Voz IA en Vivo',          badge: escuchandoVoz ? '🔴 ON' : 'IA', desc: 'Dicta cargas, visitas y cobro en vivo' },
             { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil',      badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: 'Venta + Devolución del cliente' },
             { id: 'cargaDia',     icon: 'truck',       label: '2. Carga y Ventas Hoy',      badge: resumenCargaVsVentaDia.totalCargado > 0 ? `${resumenCargaVsVentaDia.totalRestante} u.` : `${resumenTiempoRealAdjunto.totalUnidadesVendidas} u.`, desc: 'Carga, vendido y restante en vivo' },
             { id: 'gastos',       icon: 'receipt',     label: '3. Registrar Gastos',        desc: 'Fecha, descripción y monto' },
             { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad del Día', badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: 'Cuánto vendí, Venta Total y Utilidad' },
-            { id: 'hojaRuta',     icon: 'map',         label: '5. Hoja de Ruta',            badge: `${hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)}`, desc: 'Lun-Jue y Dom desde 7 dic' }
+            { id: 'hojaRuta',     icon: 'map',         label: '5. Hoja de Ruta',            badge: `${hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)}`, desc: 'Hora visita, devoluciones y venta real' }
         ];
 
         return (
@@ -2927,7 +4589,28 @@
                                 </span>
                             </div>
 
-                            <div className="flex items-center gap-2 text-xs font-black">
+                            <div className="flex items-center gap-1.5 text-xs font-black">
+                                <span
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-black border flex items-center gap-1 ${
+                                        enLinea
+                                            ? 'bg-emerald-500/20 md:bg-emerald-50 text-emerald-100 md:text-emerald-800 border-emerald-400/30 md:border-emerald-200'
+                                            : 'bg-amber-500 text-slate-950 border-amber-300 animate-pulse'
+                                    }`}
+                                    title={enLinea ? 'Conectado a la nube' : 'Sin señal: la calculadora y el registro manual guardan localmente'}
+                                >
+                                    <span>{enLinea ? '🟢' : '🟠 Sin señal'}</span>
+                                </span>
+                                {colaOffline.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={sincronizarColaOffline}
+                                        disabled={!enLinea || sincronizandoOffline}
+                                        className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black shadow disabled:opacity-50"
+                                        title="Sincronizar registros guardados sin señal"
+                                    >
+                                        {sincronizandoOffline ? '⏳' : `🔄 Sync (${colaOffline.length})`}
+                                    </button>
+                                )}
                                 <span className="px-2.5 py-1 rounded-lg bg-white/10 md:bg-emerald-50 text-[#25D366] md:text-emerald-800 border border-white/15 md:border-emerald-200">
                                     Hoy: ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} ({resumenTiempoRealAdjunto.totalUnidadesVendidas} u.)
                                 </span>
@@ -2955,6 +4638,341 @@
 
                     {/* ═══ CONTENIDO PRINCIPAL ═══ */}
                     <main className="max-w-7xl mx-auto w-full px-2.5 sm:px-4 pt-3 flex-1">
+
+                    {/* ═══════════════════════════════════════════════════════════════════════════
+                        PESTAÑA 0: ASISTENTE DE VOZ IA EN TIEMPO REAL (CONVERSACIÓN DE CARGAS, VISITAS, COBRO Y SALDO)
+                    ═══════════════════════════════════════════════════════════════════════════ */}
+                    {activeTab === 'asistenteIA' && (
+                        <div className="max-w-3xl mx-auto space-y-3 fade-in">
+                            {/* Panel Superior en Vivo: Saldo Restante del Camión y Controles de Voz */}
+                            <div className="bg-[#075E54] text-white rounded-3xl p-4 shadow-xl space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
+                                            🎙️ CONVERSACIÓN IA EN TIEMPO REAL • {obtenerRutaPorFecha(formNota.fecha || today).dia}
+                                        </span>
+                                        <h2 className="text-base sm:text-lg font-black uppercase leading-tight">
+                                            Dictado de Visitas, Cargas y Cobro
+                                        </h2>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <input
+                                            type="date"
+                                            value={formNota.fecha}
+                                            onChange={(e) => setFormNota(prev => ({ ...prev, fecha: e.target.value }))}
+                                            className="px-2 py-1 rounded-lg bg-white text-slate-900 font-black text-xs outline-none"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setMostrarConfigIA(prev => !prev)}
+                                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black ${geminiApiKey ? 'bg-[#25D366] text-[#075E54]' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                            title="Configurar Gemini AI opcional"
+                                        >
+                                            {geminiApiKey ? '✨ Gemini ON' : '⚙️ IA'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Configuración opcional de Gemini AI */}
+                                {mostrarConfigIA && (
+                                    <div className="p-3 rounded-2xl bg-slate-950/40 border border-white/15 space-y-2 fade-in">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-black uppercase text-emerald-200">
+                                                Motor IA: {geminiApiKey ? 'Gemini 2.5 Flash + Respaldo Local' : 'IA Local Instantánea (Gratis, sin clave)'}
+                                            </span>
+                                            <button type="button" onClick={() => setMostrarConfigIA(false)} className="text-xs font-black text-white/70">✕</button>
+                                        </div>
+                                        <p className="text-[11px] text-emerald-100/90 leading-snug">
+                                            La app ya funciona 100% gratis por voz sin clave. Si deseas comprensión extra con Google Gemini, pega tu API Key gratuita aquí:
+                                        </p>
+                                        <div className="flex gap-2">
+                                            <input
+                                                type="password"
+                                                placeholder="AIza... (Opcional - Google AI Studio)"
+                                                value={geminiApiKey}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setGeminiApiKey(v);
+                                                    try { localStorage.setItem('austropolaca_gemini_key_v1', v); } catch(err) {}
+                                                }}
+                                                className="flex-1 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none"
+                                            />
+                                            {geminiApiKey && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setGeminiApiKey('');
+                                                        try { localStorage.removeItem('austropolaca_gemini_key_v1'); } catch(err) {}
+                                                    }}
+                                                    className="px-3 py-1.5 rounded-xl bg-rose-600 text-white font-black text-xs"
+                                                >
+                                                    Quitar
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Indicador en Tiempo Real: Cuánto Falta por Vender Hoy */}
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    <div className="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+                                        <span className="text-[9px] font-black uppercase text-emerald-200 block">Cobrado Hoy</span>
+                                        <span className="text-base sm:text-lg font-black text-[#25D366]">${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)}</span>
+                                        <span className="text-[10px] font-bold text-white/80 block">{resumenTiempoRealAdjunto.totalNotas} visitas • {resumenTiempoRealAdjunto.totalUnidadesVendidas} u.</span>
+                                    </div>
+                                    <div className="bg-white/10 rounded-2xl p-2.5 border border-white/15">
+                                        <span className="text-[9px] font-black uppercase text-amber-200 block">Falta por Vender</span>
+                                        <span className="text-base sm:text-lg font-black text-amber-300">
+                                            {resumenCargaVsVentaDia.totalCargado > 0 ? `$${resumenCargaVsVentaDia.valorQueda.toFixed(2)}` : 'Sin carga'}
+                                        </span>
+                                        <span className="text-[10px] font-bold text-white/80 block">
+                                            {resumenCargaVsVentaDia.totalCargado > 0 ? `${resumenCargaVsVentaDia.totalRestante} u. restantes` : 'Dicta tu carga'}
+                                        </span>
+                                    </div>
+                                    <div className="col-span-2 bg-slate-950/35 rounded-2xl p-2.5 border border-white/10 flex items-center justify-around text-center">
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-emerald-200 block">165g Queda</span>
+                                            <span className="text-sm sm:text-base font-black">{resumenCargaVsVentaDia.totalCargado > 0 ? resumenCargaVsVentaDia.restante.p1 : '--'}</span>
+                                        </div>
+                                        <div className="h-7 w-px bg-white/15"></div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-sky-200 block">340g Queda</span>
+                                            <span className="text-sm sm:text-base font-black">{resumenCargaVsVentaDia.totalCargado > 0 ? resumenCargaVsVentaDia.restante.p2 : '--'}</span>
+                                        </div>
+                                        <div className="h-7 w-px bg-white/15"></div>
+                                        <div>
+                                            <span className="text-[9px] font-black uppercase text-purple-200 block">1/2L Queda</span>
+                                            <span className="text-sm sm:text-base font-black">{resumenCargaVsVentaDia.totalCargado > 0 ? resumenCargaVsVentaDia.restante.p3 : '--'}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Interruptores rápidos de comportamiento */}
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => setModoManosLibres(v => !v)}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 ${modoManosLibres ? 'bg-[#25D366] text-[#075E54] shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                    >
+                                        <span>🎧 Manos Libres: {modoManosLibres ? 'ON' : 'OFF'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAutoGuardarVoz(v => !v)}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 ${autoGuardarVoz ? 'bg-amber-400 text-slate-950 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                        title="Si está ON, guarda inmediatamente sin pedir confirmación"
+                                    >
+                                        <span>⚡ Registro Directo: {autoGuardarVoz ? 'ON' : 'Confirmar'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setVozActiva(v => {
+                                                if (v && window.speechSynthesis) try { window.speechSynthesis.cancel(); } catch(e) {}
+                                                return !v;
+                                            });
+                                        }}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition-all ${vozActiva ? 'bg-white/20 text-white' : 'bg-rose-500/80 text-white'}`}
+                                    >
+                                        {vozActiva ? '🔊 Voz Alta ON' : '🔇 Silenciado'}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Tarjeta de Borrador Activo (Confirmación rápida visual + por voz) */}
+                            {borradorVoz && (
+                                <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 shadow-lg space-y-3 fade-in">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 block">
+                                                ⏳ PENDIENTE DE CONFIRMAR • 🕒 {(borradorVoz.hora || '').slice(0, 5)}
+                                            </span>
+                                            <h3 className="text-base sm:text-lg font-black text-slate-900">
+                                                {borradorVoz.tipo === 'carga' && '🚚 Carga del Camión'}
+                                                {borradorVoz.tipo === 'gasto' && `🧾 Gasto: ${borradorVoz.descripcion}`}
+                                                {borradorVoz.tipo === 'visita_venta' && `🏪 ${borradorVoz.cliente}`}
+                                            </h3>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className="text-[10px] font-black uppercase text-emerald-700 block">
+                                                {borradorVoz.tipo === 'carga' ? 'Meta Venta' : (borradorVoz.tipo === 'gasto' ? 'Monto Gasto' : 'MONTO A COBRAR')}
+                                            </span>
+                                            <span className="text-2xl sm:text-3xl font-black text-emerald-700">
+                                                ${(borradorVoz.tipo === 'carga' ? borradorVoz.valorVentaEsperado : (borradorVoz.tipo === 'gasto' ? borradorVoz.monto : borradorVoz.totalMonto)).toFixed(2)}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {borradorVoz.tipo === 'visita_venta' && (
+                                        <div className="flex flex-wrap gap-2 text-xs font-black">
+                                            {borradorVoz.venta.p1 > 0 && <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">165g: {borradorVoz.venta.p1} u. (${(borradorVoz.venta.p1 * 0.42).toFixed(2)})</span>}
+                                            {borradorVoz.venta.p2 > 0 && <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900">340g: {borradorVoz.venta.p2} u. (${(borradorVoz.venta.p2 * 0.84).toFixed(2)})</span>}
+                                            {borradorVoz.venta.p3 > 0 && <span className="px-2.5 py-1 rounded-lg bg-purple-100 text-purple-900">1/2L: {borradorVoz.venta.p3} u. (${(borradorVoz.venta.p3 * 1.04).toFixed(2)})</span>}
+                                            {borradorVoz.totalDevUnidades > 0 && (
+                                                <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900">
+                                                    ↩️ Devolución sin cobro: {borradorVoz.devoluciones.p1 > 0 ? `${borradorVoz.devoluciones.p1} de 165g ` : ''}{borradorVoz.devoluciones.p2 > 0 ? `${borradorVoz.devoluciones.p2} de 340g ` : ''}{borradorVoz.devoluciones.p3 > 0 ? `${borradorVoz.devoluciones.p3} de 1/2L` : ''}
+                                                </span>
+                                            )}
+                                            {borradorVoz.esSinVenta && borradorVoz.totalUnidades === 0 && (
+                                                <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800">Visita sin venta (registra hora en ruta)</span>
+                                            )}
+                                        </div>
+                                    )}
+                                    {borradorVoz.tipo === 'carga' && (
+                                        <div className="flex flex-wrap gap-2 text-xs font-black">
+                                            <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">165g: {borradorVoz.p1} u.</span>
+                                            <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900">340g: {borradorVoz.p2} u.</span>
+                                            <span className="px-2.5 py-1 rounded-lg bg-purple-100 text-purple-900">1/2L: {borradorVoz.p3} u.</span>
+                                        </div>
+                                    )}
+
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => confirmarYGuardarBorradorVoz(borradorVoz)}
+                                            className="flex-1 py-3 rounded-2xl bg-[#075E54] hover:bg-emerald-900 text-white font-black text-sm uppercase shadow-md active:scale-95"
+                                        >
+                                            ✅ Confirmar y Grabar
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setBorradorVoz(null);
+                                                agregarMensajeVoz('ia', 'Borrador cancelado.');
+                                            }}
+                                            className="px-4 py-3 rounded-2xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-black text-xs uppercase"
+                                        >
+                                            ✕ Cancelar
+                                        </button>
+                                    </div>
+                                    <p className="text-[10px] font-bold text-amber-900 text-center">
+                                        También puedes decir por voz: "Sí / Grabar", "Ponle 5 más de 165", "Agrega 2 devoluciones de 165" o "Cancelar".
+                                    </p>
+                                </div>
+                            )}
+
+                            {/* Conversación en Vivo */}
+                            <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden flex flex-col">
+                                <div className="p-3.5 sm:p-4 space-y-2.5 max-h-[44vh] min-h-[240px] overflow-y-auto custom-scrollbar bg-slate-50/70">
+                                    {mensajesVoz.map(m => (
+                                        <div key={m.id} className={`flex ${m.rol === 'usuario' ? 'justify-end' : 'justify-start'}`}>
+                                            <div className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs space-y-1 ${
+                                                m.rol === 'usuario'
+                                                    ? 'bg-[#075E54] text-white rounded-br-sm'
+                                                    : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'
+                                            }`}>
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <span className={`text-[10px] font-black uppercase ${m.rol === 'usuario' ? 'text-emerald-200' : 'text-emerald-700'}`}>
+                                                        {m.rol === 'usuario' ? 'Tú (Voz)' : '🤖 Asistente IA'}
+                                                    </span>
+                                                    <span className={`text-[9px] font-bold ${m.rol === 'usuario' ? 'text-white/70' : 'text-slate-400'}`}>
+                                                        {m.hora}
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs sm:text-sm font-bold leading-snug whitespace-pre-wrap">{m.texto}</p>
+                                                {m.detalle && (
+                                                    <p className="text-[11px] font-semibold text-slate-500 pt-1 border-t border-slate-100">{m.detalle}</p>
+                                                )}
+                                                {m.tipoTarjeta === 'venta_guardada' && m.monto > 0 && (
+                                                    <div className="mt-1.5 p-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs font-black text-emerald-900">
+                                                        <span>💰 Cobrado ({m.horaVisita}): ${m.monto.toFixed(2)}</span>
+                                                        {m.restante?.tieneCarga && (
+                                                            <span className="text-amber-800">Falta: {m.restante.totalR} u.</span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+
+                                    {/* Transcripción en vivo mientras habla */}
+                                    {escuchandoVoz && (
+                                        <div className="flex justify-end fade-in">
+                                            <div className="max-w-[85%] rounded-2xl px-3.5 py-2.5 bg-rose-50 border-2 border-rose-400 text-rose-900">
+                                                <span className="text-[10px] font-black uppercase text-rose-600 flex items-center gap-1.5">
+                                                    <span className="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
+                                                    Escuchando en tiempo real...
+                                                </span>
+                                                <p className="text-xs sm:text-sm font-black mt-0.5">
+                                                    {textoParcialVoz || 'Habla ahora (ej. "Panadería Kprichos 30 pequeños y 15 grandes")...'}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {procesandoVoz && (
+                                        <div className="flex justify-start">
+                                            <div className="px-3.5 py-2 rounded-2xl bg-white border border-slate-200 text-xs font-black text-emerald-700">
+                                                ⏳ Calculando cobro y saldo...
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div ref={chatEndRef} />
+                                </div>
+
+                                {/* Atajos rápidos de 1 toque */}
+                                <div className="px-3 py-2 bg-white border-t border-slate-100 flex flex-wrap gap-1.5">
+                                    {[
+                                        { label: '🚚 ¿Cuánto falta?', cmd: '¿Cuánto me falta por vender?' },
+                                        { label: '📍 ¿Quién sigue?', cmd: '¿Quién sigue en la ruta?' },
+                                        { label: '💰 Resumen hoy', cmd: 'Resumen del día' },
+                                        { label: '📈 Utilidad', cmd: '¿Cuál es mi utilidad de hoy?' },
+                                        { label: '🏆 Top clientes', cmd: '¿Cuáles son mis mejores clientes?' },
+                                        { label: '⚠️ Caducados', cmd: '¿Qué clientes tienen más devoluciones?' }
+                                    ].map(chip => (
+                                        <button
+                                            key={chip.label}
+                                            type="button"
+                                            onClick={() => procesarEntradaVoz(chip.cmd)}
+                                            className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-900 text-[11px] font-black transition-all"
+                                        >
+                                            {chip.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {/* Zona de Micrófono Gigante + Entrada de Texto */}
+                                <div className="p-3 bg-white border-t-2 border-slate-200 space-y-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => escuchandoVoz ? detenerEscuchaVoz() : iniciarEscuchaVoz()}
+                                        className={`w-full py-4 rounded-2xl font-black text-base sm:text-lg uppercase shadow-lg transition-all active:scale-95 flex items-center justify-center gap-3 ${
+                                            escuchandoVoz
+                                                ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                                                : 'bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54]'
+                                        }`}
+                                    >
+                                        <Icon name={escuchandoVoz ? 'square' : 'mic'} size={24} />
+                                        <span>{escuchandoVoz ? 'Escuchando... Toca para enviar' : '🎙️ Tocar y Dictar por Voz'}</span>
+                                    </button>
+
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            if (!inputChatVoz.trim()) return;
+                                            const txt = inputChatVoz;
+                                            setInputChatVoz('');
+                                            procesarEntradaVoz(txt);
+                                        }}
+                                        className="flex gap-2"
+                                    >
+                                        <input
+                                            type="text"
+                                            value={inputChatVoz}
+                                            onChange={(e) => setInputChatVoz(e.target.value)}
+                                            placeholder="O escribe aquí: ej. Panadería Kprichos 30 pequeños, 15 grandes, 2 dev 165..."
+                                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-300 font-bold text-xs sm:text-sm outline-none focus:bg-white focus:border-[#075E54]"
+                                        />
+                                        <button
+                                            type="submit"
+                                            className="px-4 py-2.5 rounded-xl bg-[#075E54] hover:bg-emerald-900 text-white font-black text-xs uppercase shadow"
+                                        >
+                                            Enviar
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
                         PESTAÑA 1: NOTA DE VENTA SÚPER ÁGIL + DEVOLUCIONES / REPOSICIÓN DEL MISMO CLIENTE
@@ -2999,6 +5017,45 @@
                                             onChange={(e) => setFormNota(prev => ({ ...prev, cliente: e.target.value }))}
                                             className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-[#075E54] focus:bg-white outline-none"
                                         />
+                                        {/* Sugerencia Automática de Venta Ideal (Anti-Caducados) según historial del cliente */}
+                                        {(() => {
+                                            const nomCli = (formNota.cliente || '').trim();
+                                            if (!nomCli || esConsumidorFinal(nomCli)) return null;
+                                            const cliMatch = buscarMejorClienteRutero({ cliente: nomCli, ruteroClienteId: formNota.ruteroClienteId }, listadoUnicoClientes);
+                                            if (!cliMatch || cliMatch.semanasConCompra <= 0) return null;
+                                            return (
+                                                <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
+                                                    cliMatch.alertaCaducado === 'ALTA' ? 'bg-rose-50 border-rose-300' : 'bg-indigo-50 border-indigo-300'
+                                                }`}>
+                                                    <div className="text-xs space-y-0.5">
+                                                        <span className="font-black text-indigo-950 block">
+                                                            🎯 Venta Ideal para {cliMatch.nombre} (0 caducados): {cliMatch.ventaIdealProd.p1} de 165g • {cliMatch.ventaIdealProd.p2} de 340g • {cliMatch.ventaIdealProd.p3} de 1/2L (~${cliMatch.ventaIdealMonto.toFixed(2)})
+                                                        </span>
+                                                        <span className="text-[11px] font-bold text-slate-600 block">
+                                                            Prom. histórico: {cliMatch.mediaSemanalUnidades} u. • Dev. prom: {cliMatch.mediaSemanalDevUnidades} u. ({cliMatch.porcentajeDevolucion}%){cliMatch.horaPromedioVisita ? ` • 🕒 ${cliMatch.horaPromedioVisita}` : ''}
+                                                        </span>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setFormNota(prev => ({
+                                                                ...prev,
+                                                                cliente: cliMatch.nombre,
+                                                                ruteroClienteId: cliMatch.id,
+                                                                items: prev.items.map(it => ({
+                                                                    ...it,
+                                                                    q: cliMatch.ventaIdealProd[it.id] || 0
+                                                                }))
+                                                            }));
+                                                            mostrarAviso(`✓ Venta ideal aplicada para ${cliMatch.nombre}`);
+                                                        }}
+                                                        className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] uppercase shadow-xs active:scale-95"
+                                                    >
+                                                        ⚡ Aplicar Ideal
+                                                    </button>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
 
                                     {/* ── LOS 3 PRODUCTOS COMPACTOS: PRECIO MODIFICABLE + CANTIDAD GRANDE + SUBTOTAL ── */}
@@ -3151,6 +5208,57 @@
                                             })}
                                         </div>
                                     </div>
+
+                                    {/* ── CALCULADORA MANUAL DE VUELTO / COBRO EN EFECTIVO (100% OFFLINE SIN SEÑAL) ── */}
+                                    {totalesNotaActiva.totalMonto > 0 && (
+                                        <div className="p-3 rounded-2xl bg-slate-100 border-2 border-slate-300 flex flex-wrap items-center justify-between gap-2.5">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[11px] font-black uppercase text-slate-700">🧮 Paga con $:</span>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    inputMode="decimal"
+                                                    placeholder={totalesNotaActiva.totalMonto.toFixed(2)}
+                                                    value={efectivoRecibidoNota}
+                                                    onChange={(e) => setEfectivoRecibidoNota(e.target.value)}
+                                                    className="w-24 px-2.5 py-1.5 rounded-lg bg-white border-2 border-slate-400 font-black text-sm text-center text-slate-900 outline-none focus:border-[#075E54]"
+                                                />
+                                                {[5, 10, 20, 50].map(billete => (
+                                                    <button
+                                                        key={billete}
+                                                        type="button"
+                                                        onClick={() => setEfectivoRecibidoNota(String(billete))}
+                                                        className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-slate-300 text-xs font-black text-slate-800"
+                                                    >
+                                                        ${billete}
+                                                    </button>
+                                                ))}
+                                                {efectivoRecibidoNota && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setEfectivoRecibidoNota('')}
+                                                        className="px-2 py-1 rounded-lg bg-slate-200 text-slate-600 text-[10px] font-black"
+                                                    >
+                                                        ✕
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {(() => {
+                                                const pago = parseFloat(String(efectivoRecibidoNota).replace(',', '.'));
+                                                if (isNaN(pago) || pago <= 0) return <span className="text-[11px] font-bold text-slate-500">Calculadora manual lista (funciona sin señal)</span>;
+                                                const vuelto = parseFloat((pago - totalesNotaActiva.totalMonto).toFixed(2));
+                                                return vuelto >= 0 ? (
+                                                    <span className="px-3 py-1 rounded-xl bg-emerald-700 text-white font-black text-sm shadow-xs">
+                                                        💵 Vuelto: ${vuelto.toFixed(2)}
+                                                    </span>
+                                                ) : (
+                                                    <span className="px-3 py-1 rounded-xl bg-rose-600 text-white font-black text-xs shadow-xs">
+                                                        Falta: ${Math.abs(vuelto).toFixed(2)}
+                                                    </span>
+                                                );
+                                            })()}
+                                        </div>
+                                    )}
 
                                     {/* ── BARRA TOTALIZADORA, BOTÓN GRABAR Y BOTÓN DESCARGAR PDF DE LA NOTA ── */}
                                     <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-lg flex flex-wrap items-center justify-between gap-3">
@@ -3693,51 +5801,172 @@
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
-                                            🗺️ RUTERO GENERAL OFICIAL • MEDIA DE COMPRA SEMANAL
+                                            🗺️ LISTADO ÚNICO CONSOLIDADO • RUTAS + VENTA IDEAL ANTI-CADUCADOS
                                         </span>
                                         <h2 className="text-lg sm:text-xl font-black uppercase">
-                                            Hoja de Ruta General (Editable)
+                                            Hoja de Ruta y Clientes Consolidados
                                         </h2>
                                         <p className="text-xs font-bold text-emerald-100 mt-0.5">
-                                            Registro único por ruta. Las coincidencias de ventas calculan la media de compra semanal de cada cliente.
+                                            Lunes consolida Alausí, Chunchi, Cañar y El Tambo • <strong>Martes: Libre</strong> • Coincidencias históricas unificadas.
                                         </p>
                                     </div>
-                                    <span className="px-3 py-1.5 rounded-xl bg-white/15 text-[#25D366] font-black text-xs">
-                                        {hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)} clientes en rutas
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="px-3 py-1.5 rounded-xl bg-white/15 text-[#25D366] font-black text-xs">
+                                            {listadoUnicoClientes.length} clientes únicos
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={consolidarTodosLosClientesEnRutero}
+                                            className="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs shadow"
+                                            title="Guardar en firme todos los clientes históricos consolidados en el rutero"
+                                        >
+                                            🔄 Consolidar Historial
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Selector de Vista: Por Ruta vs Un Solo Listado Consolidado */}
+                                <div className="flex flex-wrap gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setVistaHojaRuta('rutas')}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-black ${vistaHojaRuta === 'rutas' ? 'bg-[#25D366] text-[#075E54] shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                    >
+                                        🗺️ Por Ruta (Lun / Mié / Jue / Dom)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setVistaHojaRuta('unico')}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-black ${vistaHojaRuta === 'unico' ? 'bg-[#25D366] text-[#075E54] shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                    >
+                                        📋 Un Solo Listado de Clientes ({listadoUnicoClientes.length})
+                                    </button>
                                 </div>
 
                                 <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
-                                    <div className="flex flex-wrap gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setFiltroHojaRuta('todas')}
-                                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === 'todas' ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
-                                        >
-                                            Todas
-                                        </button>
-                                        {hojaDeRutaData.map(r => (
+                                    {vistaHojaRuta === 'rutas' ? (
+                                        <div className="flex flex-wrap gap-1.5">
                                             <button
-                                                key={r.ruta.id}
                                                 type="button"
-                                                onClick={() => setFiltroHojaRuta(r.ruta.id)}
-                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === r.ruta.id ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                                onClick={() => setFiltroHojaRuta('todas')}
+                                                className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === 'todas' ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
                                             >
-                                                {r.ruta.dia} ({r.totalClientes})
+                                                Todas
                                             </button>
-                                        ))}
-                                    </div>
+                                            {hojaDeRutaData.map(r => (
+                                                <button
+                                                    key={r.ruta.id}
+                                                    type="button"
+                                                    onClick={() => setFiltroHojaRuta(r.ruta.id)}
+                                                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black ${filtroHojaRuta === r.ruta.id ? 'bg-white text-emerald-900 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                                >
+                                                    {r.ruta.dia} ({r.totalClientes})
+                                                </button>
+                                            ))}
+                                            <span className="px-2.5 py-1.5 rounded-lg bg-white/10 text-emerald-100/80 text-[11px] font-bold">
+                                                Martes: Libre
+                                            </span>
+                                        </div>
+                                    ) : (
+                                        <span className="text-xs font-black text-emerald-200">
+                                            Listado maestro unificado sin duplicados (incluye sugerencia de Venta Ideal anti-caducados)
+                                        </span>
+                                    )}
                                     <input
                                         type="text"
-                                        placeholder="🔍 Buscar cliente, dato o teléfono..."
+                                        placeholder="🔍 Buscar cliente, ruta, dato o teléfono..."
                                         value={busquedaHojaRuta}
                                         onChange={(e) => setBusquedaHojaRuta(e.target.value)}
-                                        className="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none sm:w-60"
+                                        className="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none sm:w-64"
                                     />
                                 </div>
                             </div>
 
-                            {hojaDeRutaData.filter(r => filtroHojaRuta === 'todas' || r.ruta.id === filtroHojaRuta).map(r => (
+                            {/* VISTA UN SOLO LISTADO CONSOLIDADO DE TODOS LOS CLIENTES */}
+                            {vistaHojaRuta === 'unico' && (
+                                <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
+                                    <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-xs sm:text-sm font-black uppercase text-slate-800">
+                                            📋 Todos los Clientes Consolidados ({listadoUnicoClientes.length})
+                                        </span>
+                                        <span className="text-[11px] font-bold text-slate-500">
+                                            Ordenados por ruta y orden de visita • Venta Ideal calculada para 0 caducados
+                                        </span>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                        {listadoUnicoClientes.map((c, idxU) => (
+                                            <div key={c.id + '_' + idxU} className="p-3 hover:bg-emerald-50/30 space-y-2">
+                                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="px-2 py-0.5 rounded-lg bg-[#075E54] text-white text-xs font-black shrink-0">#{idxU + 1}</span>
+                                                        <div>
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <span className="text-sm sm:text-base font-black text-slate-900">{c.nombre}</span>
+                                                                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[10px] font-black uppercase">{c.rutaDia}</span>
+                                                                {c.horaPromedioVisita && <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-black">🕒 {c.horaPromedioVisita}</span>}
+                                                            </div>
+                                                            {c.datos && <span className="text-xs font-bold text-slate-500 block">📍 {c.datos}</span>}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setClienteHistorialAbierto(prev => prev === c.id ? null : c.id)}
+                                                            className="px-2.5 py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-900 font-black text-xs"
+                                                        >
+                                                            📋 ({c.historialVisitas.length})
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditandoVentaId(null);
+                                                                setFormNota(prev => ({
+                                                                    ...prev,
+                                                                    cliente: c.nombre,
+                                                                    ruteroClienteId: c.id,
+                                                                    ciudad: c.rutaNombre
+                                                                }));
+                                                                setActiveTab('notaVenta');
+                                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                            }}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-xs"
+                                                        >
+                                                            ⚡ Vender
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                {c.semanasConCompra > 0 ? (
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[11px] font-black">
+                                                            Prom: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u.)
+                                                        </span>
+                                                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-black ${c.porcentajeDevolucion >= 10 ? 'bg-rose-100 text-rose-900' : 'bg-amber-50 text-amber-900'}`}>
+                                                            ↩️ Dev: {c.mediaSemanalDevUnidades} u. ({c.porcentajeDevolucion}%)
+                                                        </span>
+                                                        <span className="px-2 py-0.5 rounded-md bg-indigo-700 text-white text-[11px] font-black">
+                                                            🎯 Venta Ideal (0 caducados): {c.ventaIdealProd.p1} de 165g • {c.ventaIdealProd.p2} de 340g • {c.ventaIdealProd.p3} de 1/2L (~${c.ventaIdealMonto.toFixed(2)})
+                                                        </span>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[11px] font-bold text-slate-400">Sin historial de compras aún</span>
+                                                )}
+                                                {clienteHistorialAbierto === c.id && c.historialVisitas.length > 0 && (
+                                                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 max-h-44 overflow-y-auto custom-scrollbar divide-y divide-slate-200 text-[11px]">
+                                                        {c.historialVisitas.slice(0, 15).map(vis => (
+                                                            <div key={vis.id} className="py-1 flex flex-wrap justify-between gap-2">
+                                                                <span className="font-black text-slate-700">{vis.fecha} • 🕒 {vis.hora}</span>
+                                                                <span className="font-bold text-emerald-800">Venta: {vis.vendidoUnids} u. (${vis.vendidoMonto.toFixed(2)}) {vis.devUnids > 0 ? `• ↩️ Dev: ${vis.devUnids} u.` : ''} • Real: {vis.ventaRealUnids} u.</span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {vistaHojaRuta === 'rutas' && hojaDeRutaData.filter(r => filtroHojaRuta === 'todas' || r.ruta.id === filtroHojaRuta).map(r => (
                                 <div key={r.ruta.id} className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
                                     {/* Cabecera de cada Ruta */}
                                     <div className={`p-3.5 sm:p-4 border-b flex flex-wrap items-center justify-between gap-2 ${r.ruta.badgeColor}`}>
@@ -3751,13 +5980,26 @@
                                             <span className="block text-xs sm:text-sm font-black mt-0.5">📍 {r.ruta.nombre}</span>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center gap-2.5">
-                                            <div className="text-right">
-                                                <span className="block text-[10px] font-black uppercase opacity-80">Media Semanal Ruta</span>
-                                                <span className="block text-sm sm:text-base font-black">
-                                                    ${r.mediaSemanalRutaMonto.toFixed(2)} • {r.mediaSemanalRutaUnidades} u./sem
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <div className="text-right bg-white/70 px-2.5 py-1 rounded-xl border border-black/10">
+                                                <span className="block text-[9px] font-black uppercase opacity-75">Media Bruta / Venta Real</span>
+                                                <span className="block text-xs sm:text-sm font-black">
+                                                    ${r.mediaSemanalRutaMonto.toFixed(2)} ({r.mediaSemanalRutaUnidades} u.) • Real: <span className="text-emerald-800">${r.ventaRealRutaMonto.toFixed(2)} ({r.ventaRealRutaUnidades} u.)</span>
                                                 </span>
+                                                {r.mediaSemanalRutaDevUnidades > 0 && (
+                                                    <span className="block text-[10px] font-black text-rose-700">
+                                                        ↩️ Prom. devoluciones: {r.mediaSemanalRutaDevUnidades} u./sem
+                                                    </span>
+                                                )}
                                             </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => ordenarRutaPorHoraVisita(r.ruta.id)}
+                                                className="px-2.5 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-900 border border-slate-300 font-black text-[11px] uppercase shadow-xs"
+                                                title="Ordenar automáticamente esta ruta según la hora real de visita registrada"
+                                            >
+                                                🕒 Ordenar por Hora
+                                            </button>
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -3888,9 +6130,16 @@
                                                             ) : (
                                                                 <div className="space-y-2.5">
                                                                     <div className="flex items-start gap-2">
-                                                                        <span className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-[#075E54] text-white text-xs font-black shrink-0 mt-0.5">
-                                                                            #{c.ordenVisita}
-                                                                        </span>
+                                                                        <div className="flex flex-col items-center gap-1 shrink-0 mt-0.5">
+                                                                            <span className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-[#075E54] text-white text-xs font-black">
+                                                                                #{c.ordenVisita}
+                                                                            </span>
+                                                                            {c.horaPromedioVisita && (
+                                                                                <span className="px-1.5 py-0.5 rounded-md bg-sky-100 border border-sky-300 text-sky-900 text-[10px] font-black" title="Hora habitual promedio de visita">
+                                                                                    🕒 {c.horaPromedioVisita}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
                                                                         <div className="flex-1 min-w-0">
                                                                             <span className="block text-sm sm:text-base font-black text-slate-900 break-words whitespace-normal leading-snug">
                                                                                 {c.nombre}
@@ -3905,26 +6154,74 @@
                                                                         </div>
                                                                     </div>
 
-                                                                    {/* Media de Compra Semanal obtenida de coincidencias */}
+                                                                    {/* Media de Compra Semanal, Devoluciones y VENTA REAL del cliente */}
                                                                     <div className="flex flex-wrap items-center gap-1.5">
                                                                         {c.semanasConCompra > 0 ? (
                                                                             <>
                                                                                 <span className="px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-[11px] font-black text-emerald-900 whitespace-normal">
-                                                                                    📊 Media semanal: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u./sem)
+                                                                                    📊 Prom. venta: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u./sem)
                                                                                 </span>
-                                                                                {c.mediaSemanalProd.p1 > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-900">165g: ~{c.mediaSemanalProd.p1}</span>}
-                                                                                {c.mediaSemanalProd.p2 > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-black text-sky-900">340g: ~{c.mediaSemanalProd.p2}</span>}
-                                                                                {c.mediaSemanalProd.p3 > 0 && <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-black text-purple-900">1/2L: ~{c.mediaSemanalProd.p3}</span>}
+                                                                                <span className={`px-2 py-0.5 rounded-md border text-[11px] font-black whitespace-normal ${c.porcentajeDevolucion >= 10 ? 'bg-rose-100 border-rose-300 text-rose-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
+                                                                                    ↩️ Dev. prom: {c.mediaSemanalDevUnidades} u. (${c.mediaSemanalDevCosto.toFixed(2)} • {c.porcentajeDevolucion}%)
+                                                                                </span>
+                                                                                <span className="px-2 py-0.5 rounded-md bg-teal-700 text-white text-[11px] font-black whitespace-normal shadow-xs">
+                                                                                    ✅ Venta Real: ${c.ventaRealMonto.toFixed(2)} ({c.ventaRealUnidades} u. netas)
+                                                                                </span>
+                                                                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-black whitespace-normal shadow-xs ${c.alertaCaducado === 'ALTA' ? 'bg-rose-700 text-white' : 'bg-indigo-700 text-white'}`}>
+                                                                                    🎯 Venta Ideal (0 caducados): {c.ventaIdealProd.p1} de 165g • {c.ventaIdealProd.p2} de 340g • {c.ventaIdealProd.p3} de 1/2L (~${c.ventaIdealMonto.toFixed(2)})
+                                                                                </span>
+                                                                                {c.ventaRealProd.p1 > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-black text-emerald-900">165g real: ~{c.ventaRealProd.p1}</span>}
+                                                                                {c.ventaRealProd.p2 > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-black text-sky-900">340g real: ~{c.ventaRealProd.p2}</span>}
+                                                                                {c.ventaRealProd.p3 > 0 && <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-black text-purple-900">1/2L real: ~{c.ventaRealProd.p3}</span>}
                                                                                 <span className="text-[11px] font-bold text-slate-500">
                                                                                     ({c.semanasConCompra} {c.semanasConCompra === 1 ? 'sem' : 'sems'} • últ. {c.ultimaFecha})
                                                                                 </span>
                                                                             </>
                                                                         ) : (
                                                                             <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-bold text-slate-500 whitespace-normal">
-                                                                                Media semanal: pendiente de registro en ruta
+                                                                                Media semanal y Venta Real: pendiente de registro en ruta
                                                                             </span>
                                                                         )}
                                                                     </div>
+
+                                                                    {/* Historial desplegable de visitas (hora, venta, devolución y venta real) */}
+                                                                    {clienteHistorialAbierto === c.id && (
+                                                                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 fade-in">
+                                                                            <div className="flex items-center justify-between">
+                                                                                <span className="text-[11px] font-black uppercase text-slate-700">
+                                                                                    📋 Historial de Visitas ({c.historialVisitas.length})
+                                                                                </span>
+                                                                                {c.horaPromedioVisita && (
+                                                                                    <span className="text-[10px] font-black text-sky-800">
+                                                                                        Hora habitual: {c.horaPromedioVisita}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            {c.historialVisitas.length === 0 ? (
+                                                                                <p className="text-[11px] font-bold text-slate-500">Sin visitas registradas aún.</p>
+                                                                            ) : (
+                                                                                <div className="max-h-52 overflow-y-auto custom-scrollbar divide-y divide-slate-200 bg-white rounded-lg border border-slate-200">
+                                                                                    {c.historialVisitas.slice(0, 20).map((vis) => (
+                                                                                        <div key={vis.id} className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                                                                            <div className="flex items-center gap-1.5 font-black text-slate-800">
+                                                                                                <span>{vis.fecha}</span>
+                                                                                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px]">🕒 {vis.hora}</span>
+                                                                                                {vis.esSinVenta && <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">Sin venta</span>}
+                                                                                                {vis.esSoloDevolucion && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px]">Solo devolución</span>}
+                                                                                            </div>
+                                                                                            <div className="flex flex-wrap items-center gap-2 font-bold">
+                                                                                                <span className="text-emerald-800">Venta: {vis.vendidoUnids} u. (${vis.vendidoMonto.toFixed(2)})</span>
+                                                                                                {vis.devUnids > 0 && (
+                                                                                                    <span className="text-rose-700">↩️ Dev: {vis.devUnids} u. (-${vis.devCosto.toFixed(2)})</span>
+                                                                                                )}
+                                                                                                <span className="font-black text-teal-800">Real: {vis.ventaRealUnids} u. (${vis.ventaRealMonto.toFixed(2)})</span>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
 
                                                                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                                                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -3945,6 +6242,14 @@
                                                                                 title="Bajar en el orden de ruta"
                                                                             >
                                                                                 ↓
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setClienteHistorialAbierto(prev => prev === c.id ? null : c.id)}
+                                                                                className={`px-2.5 py-1.5 rounded-lg font-black text-xs ${clienteHistorialAbierto === c.id ? 'bg-sky-700 text-white' : 'bg-sky-100 hover:bg-sky-200 text-sky-900'}`}
+                                                                                title="Ver historial de visitas, horas, devoluciones y venta real"
+                                                                            >
+                                                                                📋 Historial ({c.historialVisitas.length})
                                                                             </button>
                                                                             <button
                                                                                 type="button"
@@ -4427,6 +6732,23 @@
                             </div>
                         </div>
                     </div>
+                )}
+
+                {/* ═══ BOTÓN FLOTANTE DE VOZ IA (ACCESO INMEDIATO DESDE CUALQUIER PESTAÑA) ═══ */}
+                {activeTab !== 'asistenteIA' && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setActiveTab('asistenteIA');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                            setTimeout(() => iniciarEscuchaVoz(), 250);
+                        }}
+                        className="fixed bottom-5 right-5 z-40 px-4 py-3.5 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-[#075E54] font-black text-xs uppercase shadow-2xl border-2 border-[#075E54] flex items-center gap-2 active:scale-95 transition-all"
+                        title="Dictar visita o carga por voz con IA"
+                    >
+                        <Icon name="mic" size={18} />
+                        <span>Dictar IA</span>
+                    </button>
                 )}
             </div>
         );
