@@ -885,6 +885,12 @@
         if (/\b(cuanto\s+(?:me\s+)?falta|que\s+(?:me\s+)?queda|cuanto\s+(?:me\s+)?queda|saldo|cuanto\s+sobra|que\s+sobra|cuanto\s+hay\s+en\s+el\s+camion|inventario)\b/.test(norm)) {
             return { intent: 'consulta_restante', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
         }
+        if (/\b(cuanto\s+(?:debo|deberia|tengo\s+que|me\s+recomiendas|conviene)\s+(?:cargar|llevar)|sugerencia\s+de\s+carga|carga\s+ideal|carga\s+recomendada)\b/.test(norm)) {
+            return { intent: 'consulta_carga_sugerida', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
+        }
+        if (/\b(que\s+ruta\s+(?:toca|hay|es|tengo)|cual\s+es\s+la\s+ruta|donde\s+(?:toca|vamos|voy)\s+(?:hoy|manana|el\s+\w+)|ruta\s+de\s+(?:hoy|manana|lunes|martes|miercoles|jueves|domingo))\b/.test(norm)) {
+            return { intent: 'consulta_ruta_dia', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
+        }
         if (/\b(que\s+carga\s+(?:tengo|hay|tenemos)|cuanto\s+(?:cargue|cargue|hay\s+cargado|esta\s+cargado)|ver\s+la?\s*carga|consulta(?:r)?\s+carga)\b/.test(norm)) {
             return { intent: 'consulta_carga', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, textoOriginal: raw };
         }
@@ -1060,33 +1066,66 @@
             };
         }
 
+        // 7. Conversación natural (para que incluso sin API Key responda amablemente)
+        if (/^(hola|buenos\s+dias|buenas\s+tardes|buenas\s+noches|que\s+tal|como\s+estas|buenas|hey|oye)\b/.test(norm)) {
+            return { intent: 'conversacion_saludo', textoOriginal: raw };
+        }
+        if (/\b(gracias|muchas\s+gracias|perfecto|excelente|chevere|genial|buenisimo|muy\s+bien)\b/.test(norm) && norm.split(' ').length <= 5) {
+            return { intent: 'conversacion_gracias', textoOriginal: raw };
+        }
+        if (/\b(que\s+puedes\s+hacer|ayuda|como\s+funciona|que\s+sabes\s+hacer|comandos|ejemplos)\b/.test(norm)) {
+            return { intent: 'conversacion_ayuda', textoOriginal: raw };
+        }
+
         return { intent: 'desconocido', textoOriginal: raw };
     };
 
-    // Motor IA Gemini (Opcional): si el usuario configura su API Key gratuita de Google Gemini
+    // Motor IA Conversacional Real (Google Gemini 2.5 Flash): conversa naturalmente con memoria y acceso completo a los datos de la app
     const interpretarDictadoConGemini = async (texto, apiKey, contexto = {}) => {
         if (!apiKey) return null;
-        const { clientesRutero = [], borradorActual = null, resumenCamion = null, fechaTrabajo } = contexto;
+        const {
+            clientesRutero = [],
+            borradorActual = null,
+            resumenCamion = null,
+            fechaTrabajo,
+            historialChat = [],
+            datosApp = {}
+        } = contexto;
         const hoyIso = fechaTrabajo || new Date().toISOString().split('T')[0];
-        const nombresClientes = clientesRutero.slice(0, 40).map(c => c.nombre).join(', ');
-        const systemPrompt = `Eres el asistente de voz IA de Andrés Cárdenas, distribuidor de Avena Polaca en Ecuador.
-Fecha de hoy: ${hoyIso}.
-Productos oficiales (precio por defecto):
-- p1: Vaso 165g (pequeño/chico) = $0.42
-- p2: Vaso 340g (grande) = $0.84
-- p3: Botella 1/2 Litro (500ml/botella) = $1.04
+        const nombresClientes = clientesRutero.slice(0, 50).map(c =>
+            `${c.nombre} (${c.rutaDia || ''}, real:${c.ventaRealUnidades || 0}u, ideal:${c.ventaIdealProd?.p1 || 0}/${c.ventaIdealProd?.p2 || 0}/${c.ventaIdealProd?.p3 || 0}, dev:${c.porcentajeDevolucion || 0}%)`
+        ).join('; ');
 
-Clientes frecuentes del rutero: ${nombresClientes || 'Ninguno aún'}.
-Borrador pendiente actual: ${borradorActual ? JSON.stringify(borradorActual) : 'Ninguno'}.
-Saldo actual en camión: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin carga registrada'}.
+        const historialTxt = (historialChat || []).slice(-8).map(m => `${m.rol === 'usuario' ? 'Andrés' : 'Asistente'}: ${m.texto}`).join('\n');
 
-Interpreta lo que dictó el usuario y devuelve ÚNICAMENTE un JSON válido con esta estructura:
+        const systemPrompt = `Eres el copiloto IA personal de Andrés Cárdenas, distribuidor de Avena Polaca en Ecuador.
+Hablas en español natural, cercano, claro y breve (ideal para escucharse en voz alta mientras trabaja en ruta).
+PUEDES CONVERSAR NORMALMENTE sobre cualquier pregunta, consejo de ruta, análisis de ventas, utilidad, caducados o planificación, Y ADEMÁS ejecutar registros en la app.
+
+FECHA ACTUAL: ${hoyIso} (${obtenerRutaPorFecha(hoyIso).dia}: ${obtenerRutaPorFecha(hoyIso).nombre}).
+RUTAS OFICIALES: Lunes (Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo), Martes (Libre), Miércoles (San Juan Bosco, Gualaquiza, Limón), Jueves (Méndez, Patuca, Logroño, Huambi), Viernes-Sábado (Libre), Domingo (Girón, Yunguilla).
+PRODUCTOS OFICIALES (PVD / Costo):
+- p1: Vaso 165g (pequeño/chico) = $0.42 (costo $0.31)
+- p2: Vaso 340g (grande) = $0.84 (costo $0.70)
+- p3: Botella 1/2 Litro (500ml/botella) = $1.04 (costo $0.89)
+
+DATOS EN VIVO DE LA APP:
+${JSON.stringify(datosApp)}
+
+SALDO ACTUAL EN CAMIÓN: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin carga registrada hoy'}.
+BORRADOR PENDIENTE ACTUAL: ${borradorActual ? JSON.stringify(borradorActual) : 'Ninguno'}.
+CLIENTES CONSOLIDADOS (muestra): ${nombresClientes || 'Ninguno aún'}.
+
+HISTORIAL RECIENTE DE CONVERSACIÓN:
+${historialTxt || '(Inicio de conversación)'}
+
+Responde SIEMPRE en JSON válido con esta estructura exacta:
 {
-  "intent": "visita_venta" | "carga" | "iniciar_carga" | "confirmar" | "cancelar" | "modificar_borrador" | "consulta_restante" | "consulta_resumen" | "consulta_utilidad" | "consulta_ventas_periodo" | "consulta_devoluciones" | "consulta_gastos" | "consulta_top_clientes" | "consulta_productos" | "consulta_precios" | "consulta_carga" | "consulta_visitas_hoy" | "consulta_siguiente" | "consulta_cliente" | "gasto" | "desconocido",
-  "fecha": "YYYY-MM-DD (calcula si dice hoy, mañana, ayer o un día de la semana)",
-  "periodo": "hoy" | "ayer" | "semana" | "mes",
-  "cliente": "nombre exacto del cliente o 'Consumidor Final'",
-  "ciudad": "ciudad si la menciona o ''",
+  "intent": "conversacion" | "visita_venta" | "carga" | "iniciar_carga" | "gasto" | "iniciar_gasto" | "modificar_borrador" | "confirmar" | "cancelar",
+  "respuesta": "Tu respuesta natural y conversacional para Andrés (siempre llénala con un tono humano y útil)",
+  "fecha": "YYYY-MM-DD (calcula hoy, mañana, ayer, lunes, etc.)",
+  "cliente": "nombre del cliente si aplica o ''",
+  "ciudad": "ciudad si aplica o ''",
   "venta": { "p1": 0, "p2": 0, "p3": 0 },
   "devoluciones": { "p1": 0, "p2": 0, "p3": 0 },
   "precios": { "p1": null, "p2": null, "p3": null },
@@ -1097,19 +1136,24 @@ Interpreta lo que dictó el usuario y devuelve ÚNICAMENTE un JSON válido con e
   "descripcion": "",
   "monto": 0
 }
-Reglas:
-- Si pide registrar carga para hoy/mañana/cualquier día SIN dar cantidades todavía, usa intent="iniciar_carga" con "fecha".
-- Si da carga CON cantidades, usa intent="carga" con "fecha", p1, p2, p3.
-- Si pide cambiar precio de un producto en el borrador actual (ej. "en vez de 42 centavos a 40 centavos"), usa intent="modificar_borrador", modo="precio", precios={"p1":0.40}.
-- Si pregunta cuánto va vendido o utilidad, usa consulta_resumen / consulta_utilidad.`;
+
+REGLAS CLAVE:
+- Para CUALQUIER pregunta, análisis, saludo, charla, consejo de cuánto cargar, resumen de ventas/utilidad/gastos/caducados o duda sobre la app, usa intent="conversacion" y responde directamente en "respuesta" usando los DATOS EN VIVO DE LA APP!
+- Si Andrés pide registrar una venta/visita/devolución → intent="visita_venta" (incluye precios personalizados si pide cobrar ej. 40 centavos en vez de 42).
+- Si pide registrar una carga con cantidades (para hoy, mañana o cualquier día) → intent="carga" con "fecha", p1, p2, p3.
+- Si pide registrar una carga SIN decir cantidades aún → intent="iniciar_carga" con "fecha".
+- Si pide registrar un gasto con monto (ej. combustible 20 dólares) → intent="gasto" con descripcion y monto.
+- Si pide registrar un gasto SIN monto → intent="iniciar_gasto" con descripcion.
+- Si hay borrador pendiente y pide cambiar cantidad/precio/cliente → intent="modificar_borrador".
+- Si hay borrador pendiente y dice sí/grabar/confirmar → intent="confirmar". Si dice no/cancelar → intent="cancelar".`;
 
         try {
             const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nDictado del usuario: "${texto}"` }] }],
-                    generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+                    contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nMensaje actual de Andrés: "${texto}"` }] }],
+                    generationConfig: { responseMimeType: 'application/json', temperature: 0.35 }
                 })
             });
             if (!resp.ok) return null;
@@ -4383,10 +4427,52 @@ Reglas:
             setProcesandoVoz(true);
 
             try {
+                const fechaTrabajoAct = formNota.fecha || today;
+                const dManana = new Date(new Date(fechaTrabajoAct + 'T12:00:00').getTime() + 86400000).toISOString().split('T')[0];
+                const cargasManana = (cargas || []).filter(c => (c.fecha || '') === dManana);
+                const datosApp = {
+                    hoy: {
+                        fecha: fechaTrabajoAct,
+                        visitas: resumenTiempoRealAdjunto.totalNotas,
+                        unidadesVendidas: resumenTiempoRealAdjunto.totalUnidadesVendidas,
+                        ventaCobrada: resumenTiempoRealAdjunto.totalValorCobrado,
+                        utilidadBruta: calculosCajaYUtilidad.diario.utilidadBrutaVenta,
+                        gastos: calculosCajaYUtilidad.diario.totalGastosManuales,
+                        devolucionesCosto: calculosCajaYUtilidad.diario.totalDevoluciones,
+                        devolucionesUnids: resumenCargaVsVentaDia.totalRepuesto,
+                        utilidadNeta: calculosCajaYUtilidad.diario.utilidadNetaReal,
+                        porProducto: resumenTiempoRealAdjunto.porProducto.map(p => ({ prod: p.nombreCorto, vendidas: p.unidadesVendidas, cobrado: p.valorCobrado }))
+                    },
+                    semana: {
+                        ventaTotal: calculosCajaYUtilidad.semanal.ventaTotal,
+                        unidades: calculosCajaYUtilidad.semanal.unidadesVendidas,
+                        gastos: calculosCajaYUtilidad.semanal.totalGastosManuales,
+                        devoluciones: calculosCajaYUtilidad.semanal.totalDevoluciones,
+                        utilidadNeta: calculosCajaYUtilidad.semanal.utilidadNetaReal
+                    },
+                    mes: {
+                        ventaTotal: calculosCajaYUtilidad.mensual.ventaTotal,
+                        unidades: calculosCajaYUtilidad.mensual.unidadesVendidas,
+                        gastos: calculosCajaYUtilidad.mensual.totalGastosManuales,
+                        devoluciones: calculosCajaYUtilidad.mensual.totalDevoluciones,
+                        utilidadNeta: calculosCajaYUtilidad.mensual.utilidadNetaReal
+                    },
+                    cargaManana: cargasManana.length > 0 ? cargasManana.map(c => ({ p1: c.p1, p2: c.p2, p3: c.p3, total: c.totalUnidades })) : 'Sin carga registrada',
+                    rutasResumen: hojaDeRutaData.map(r => ({
+                        dia: r.ruta.dia,
+                        zona: r.ruta.nombre,
+                        clientes: r.totalClientes,
+                        ventaRealSemanal: r.ventaRealRutaMonto,
+                        unidadesRealesSemanal: r.ventaRealRutaUnidades
+                    }))
+                };
+
                 const contexto = {
                     borradorActual: borradorVoz,
                     clientesRutero: todosClientesParaVoz,
-                    fechaTrabajo: formNota.fecha || today,
+                    fechaTrabajo: fechaTrabajoAct,
+                    historialChat: mensajesVoz,
+                    datosApp,
                     resumenCamion: {
                         cargado: resumenCargaVsVentaDia.cargado,
                         vendido: resumenCargaVsVentaDia.vendido,
@@ -4397,11 +4483,18 @@ Reglas:
                 };
 
                 let parsed = null;
-                if (geminiApiKey && geminiApiKey.trim().length > 15) {
+                if (geminiApiKey && geminiApiKey.trim().length > 15 && navigator.onLine) {
                     parsed = await interpretarDictadoConGemini(texto, geminiApiKey.trim(), contexto);
                 }
                 if (!parsed) {
                     parsed = interpretarDictadoVozLocal(texto, contexto);
+                }
+
+                // 0. RESPUESTA CONVERSACIONAL LIBRE DE GEMINI AI
+                if (parsed.intent === 'conversacion' && parsed.respuesta) {
+                    agregarMensajeVoz('ia', parsed.respuesta);
+                    hablarRespuestaVoz(parsed.respuesta);
+                    return;
                 }
 
                 // 1. CONFIRMAR BORRADOR
@@ -4825,10 +4918,68 @@ Reglas:
                     return;
                 }
 
-                // 11. NO ENTENDIDO
-                const msgNoEntendi = 'No capté los productos o la acción. Prueba decir por ejemplo: "Panadería Kprichos 20 pequeños, 10 grandes y 2 devoluciones de 165", o "Cargo 300 pequeños y 150 grandes", o "¿Cuánto me falta por vender?".';
+                // 10b. CONVERSACIÓN NATURAL Y PLANIFICACIÓN EN MODO LOCAL (SIN API KEY O SIN SEÑAL)
+                if (parsed.intent === 'conversacion_saludo') {
+                    const rutaHoyNom = obtenerRutaPorFecha(formNota.fecha || today);
+                    const msg = `¡Hola Andrés! Hoy es ${rutaHoyNom.dia} (${rutaHoyNom.nombre}). Llevas $${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} vendidos en ${resumenTiempoRealAdjunto.totalNotas} visitas. ¿Qué necesitas registrar o consultar?`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`¡Hola Andrés! Hoy toca ${rutaHoyNom.dia}. Llevas ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} dólares vendidos. ¿En qué te ayudo?`);
+                    return;
+                }
+                if (parsed.intent === 'conversacion_gracias') {
+                    const msg = '¡Con gusto Andrés! Aquí sigo atento en tu ruta para lo que necesites.';
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz('¡Con gusto! Aquí sigo atento para la siguiente parada.');
+                    return;
+                }
+                if (parsed.intent === 'conversacion_ayuda') {
+                    const msg = `Puedes hablarme normalmente para:\n• Registrar visitas/ventas: "Panadería Kprichos 30 pequeños, 15 grandes y 2 devoluciones de 165"\n• Cambiar precios en vivo: "En vez de 42 centavos calcúlale a 40"\n• Registrar cargas para cualquier día: "Registra la carga de mañana"\n• Registrar gastos: "Registra gasto por combustible 20 dólares"\n• Consultar todo: "¿Cuánto va vendido?", "¿Cuál es la utilidad?", "¿Cuánto debo cargar para mañana?", "¿Qué ruta toca el lunes?"`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz('Puedes dictarme ventas, devoluciones, cambios de precio, cargas para cualquier día, gastos, o preguntarme cuánto va vendido, tu utilidad o cuánto cargar.');
+                    return;
+                }
+                if (parsed.intent === 'consulta_ruta_dia') {
+                    const fR = parsed.fecha || formNota.fecha || today;
+                    const rObj = obtenerRutaPorFecha(fR);
+                    const rData = hojaDeRutaData.find(r => r.ruta.id === (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id));
+                    if (rObj.esLibre || rObj.id === 'viernes_sabado_libre') {
+                        const msg = `📅 Para ${parsed.fechaEtiqueta || fR} (${rObj.dia}): Ruta Libre. ${rObj.id === 'martes_canar' ? '(Cañar y El Tambo ahora se hacen el Lunes).' : ''}`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(`Para ${parsed.fechaEtiqueta || rObj.dia} tienes ruta libre.`);
+                        return;
+                    }
+                    const msg = `🗺️ Ruta para ${parsed.fechaEtiqueta || fR} (${rObj.dia}): ${rObj.nombre}. Tiene ${rData ? rData.totalClientes : 0} clientes consolidados, con venta real promedio de $${rData ? rData.ventaRealRutaMonto.toFixed(2) : '0.00'} (${rData ? rData.ventaRealRutaUnidades : 0} u.).`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Para ${rObj.dia} toca ${rObj.nombre}, con ${rData ? rData.totalClientes : 0} clientes y venta real promedio de ${rData ? rData.ventaRealRutaMonto.toFixed(2) : '0'} dólares.`);
+                    return;
+                }
+                if (parsed.intent === 'consulta_carga_sugerida') {
+                    const fR = parsed.fecha || formNota.fecha || today;
+                    const rObj = obtenerRutaPorFecha(fR);
+                    const rData = hojaDeRutaData.find(r => r.ruta.id === (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id));
+                    if (!rData || rData.clientes.length === 0) {
+                        const msg = `📅 Para ${parsed.fechaEtiqueta || fR} (${rObj.dia}) todavía no tengo suficiente historial de clientes para sugerirte una carga automática.`;
+                        agregarMensajeVoz('ia', msg);
+                        hablarRespuestaVoz(msg);
+                        return;
+                    }
+                    const s1 = rData.clientes.reduce((a, c) => a + (c.ventaIdealProd?.p1 || 0), 0);
+                    const s2 = rData.clientes.reduce((a, c) => a + (c.ventaIdealProd?.p2 || 0), 0);
+                    const s3 = rData.clientes.reduce((a, c) => a + (c.ventaIdealProd?.p3 || 0), 0);
+                    const totS = s1 + s2 + s3;
+                    const montoS = parseFloat(((s1 * 0.42) + (s2 * 0.84) + (s3 * 1.04)).toFixed(2));
+                    const msg = `🎯 Carga ideal sugerida (0 caducados) para ${parsed.fechaEtiqueta || fR} (${rObj.dia}: ${rObj.nombre}): ${s1} de 165g, ${s2} de 340g y ${s3} botellas (${totS} u. • Venta estimada $${montoS.toFixed(2)}). ¿Quieres que la registre como carga?`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Para ${rObj.dia} te recomiendo cargar ${s1} pequeños, ${s2} grandes y ${s3} botellas, en total ${totS} unidades para evitar caducados.`);
+                    return;
+                }
+
+                // 11. NO ENTENDIDO (sugerencia amable + activar Gemini gratis para conversación 100% libre)
+                const msgNoEntendi = geminiApiKey
+                    ? 'No logré conectarme con Gemini en este momento y en modo local no reconocí la acción. Intenta repetirlo o revisa tu conexión.'
+                    : 'En modo local entiendo comandos de ventas, cargas, gastos, precios y consultas. Si quieres conversar libremente como con una persona sobre cualquier tema de tu ruta, toca el botón "✨ Activar IA Conversacional (Gratis)" arriba y pega tu clave gratuita de Google Gemini.';
                 agregarMensajeVoz('ia', msgNoEntendi);
-                hablarRespuestaVoz('No entendí bien el pedido. Repíteme el cliente y las cantidades de pequeños, grandes o botellas.');
+                hablarRespuestaVoz(geminiApiKey ? 'No te capté bien, repítemelo por favor.' : 'No te entendí esa frase en modo local. Si activas Gemini arriba podrás conversar conmigo totalmente libre.');
             } finally {
                 setProcesandoVoz(false);
             }
@@ -5040,37 +5191,47 @@ Reglas:
                                         <button
                                             type="button"
                                             onClick={() => setMostrarConfigIA(prev => !prev)}
-                                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black ${geminiApiKey ? 'bg-[#25D366] text-[#075E54]' : 'bg-white/15 text-white hover:bg-white/25'}`}
-                                            title="Configurar Gemini AI opcional"
+                                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black shadow-xs ${geminiApiKey ? 'bg-[#25D366] text-[#075E54]' : 'bg-amber-400 text-slate-950 animate-pulse'}`}
+                                            title="Activar IA Conversacional Libre con Google Gemini"
                                         >
-                                            {geminiApiKey ? '✨ Gemini ON' : '⚙️ IA'}
+                                            {geminiApiKey ? '✨ Gemini IA Activa' : '✨ Activar IA Libre'}
                                         </button>
                                     </div>
                                 </div>
 
-                                {/* Configuración opcional de Gemini AI */}
+                                {/* Configuración de Gemini AI Conversacional */}
                                 {mostrarConfigIA && (
-                                    <div className="p-3 rounded-2xl bg-slate-950/40 border border-white/15 space-y-2 fade-in">
+                                    <div className="p-3.5 rounded-2xl bg-slate-950/50 border border-emerald-400/30 space-y-2.5 fade-in">
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[11px] font-black uppercase text-emerald-200">
-                                                Motor IA: {geminiApiKey ? 'Gemini 2.5 Flash + Respaldo Local' : 'IA Local Instantánea (Gratis, sin clave)'}
+                                            <span className="text-xs font-black uppercase text-[#25D366]">
+                                                {geminiApiKey ? '✨ IA Conversacional Gemini 2.5 Flash ACTIVA' : '🧠 Activa Conversación Libre con Google Gemini (Gratis)'}
                                             </span>
                                             <button type="button" onClick={() => setMostrarConfigIA(false)} className="text-xs font-black text-white/70">✕</button>
                                         </div>
-                                        <p className="text-[11px] text-emerald-100/90 leading-snug">
-                                            La app ya funciona 100% gratis por voz sin clave. Si deseas comprensión extra con Google Gemini, pega tu API Key gratuita aquí:
+                                        <p className="text-[11px] text-emerald-100 leading-snug">
+                                            Con tu clave gratuita de Google Gemini puedes <strong>conversar normalmente</strong> sobre cualquier cosa de tus rutas, ventas, utilidad, caducados o dictar pedidos con tus propias palabras (y si te quedas sin señal, el modo local sigue funcionando).
                                         </p>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <a
+                                                href="https://aistudio.google.com/apikey"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-[11px] uppercase shadow"
+                                            >
+                                                🔑 Obtener Clave Gratis en Google AI Studio
+                                            </a>
+                                        </div>
                                         <div className="flex gap-2">
                                             <input
                                                 type="password"
-                                                placeholder="AIza... (Opcional - Google AI Studio)"
+                                                placeholder="Pega aquí tu clave AIza... (se guarda solo en tu dispositivo)"
                                                 value={geminiApiKey}
                                                 onChange={(e) => {
                                                     const v = e.target.value;
                                                     setGeminiApiKey(v);
                                                     try { localStorage.setItem('austropolaca_gemini_key_v1', v); } catch(err) {}
                                                 }}
-                                                className="flex-1 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none"
+                                                className="flex-1 px-3 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none"
                                             />
                                             {geminiApiKey && (
                                                 <button
@@ -5079,7 +5240,7 @@ Reglas:
                                                         setGeminiApiKey('');
                                                         try { localStorage.removeItem('austropolaca_gemini_key_v1'); } catch(err) {}
                                                     }}
-                                                    className="px-3 py-1.5 rounded-xl bg-rose-600 text-white font-black text-xs"
+                                                    className="px-3 py-2 rounded-xl bg-rose-600 text-white font-black text-xs"
                                                 >
                                                     Quitar
                                                 </button>
