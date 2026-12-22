@@ -829,6 +829,26 @@
             }
         }
 
+        // 0b. Si el asistente estaba esperando el monto de un gasto (conversación multi-turno)
+        if (borradorActual && borradorActual.tipo === 'esperando_gasto') {
+            if (/^(no|cancela|cancelar|borra|borrar|descarta|olvidalo)$/.test(norm)) {
+                return { intent: 'cancelar', textoOriginal: raw };
+            }
+            const normConDec = normalizarNumerosHablados(raw).replace(/\b(\d+)\s*(?:dolares?\s*)?con\s+(\d{1,2})\b/gi, '$1.$2');
+            const mMonto = normConDec.match(/(\d+(?:[\.,]\d{1,2})?)/);
+            const monto = mMonto ? parseFloat(mMonto[1].replace(',', '.')) : 0;
+            if (monto > 0) {
+                return {
+                    intent: 'gasto',
+                    fecha: infoFecha.encontrada ? infoFecha.fecha : borradorActual.fecha,
+                    fechaEtiqueta: infoFecha.encontrada ? infoFecha.fechaEtiqueta : borradorActual.fechaEtiqueta,
+                    descripcion: borradorActual.descripcion || 'Gasto de ruta',
+                    monto: parseFloat(monto.toFixed(2)),
+                    textoOriginal: raw
+                };
+            }
+        }
+
         // 1. Confirmación / Cancelación si hay borrador pendiente
         if (borradorActual) {
             if (/^(si|sip|claro|dale|listo|confirmo|confirmar|graba|grabar|guarda|guardar|correcto|ok|okay|exacto|registra|registrar|asi esta bien|perfecto|hecho)$/.test(norm) ||
@@ -880,7 +900,7 @@
         if (/\b(que\s+clientes\s+tienen\s+mas\s+(?:devolucion|caducado)|mas\s+devoluciones|mas\s+caducados|cuantas\s+devoluciones|cuanto\s+devolvieron|resumen\s+de\s+devoluciones|total\s+devoluciones)\b/.test(norm)) {
             return { intent: 'consulta_devoluciones', periodo: detectarPeriodo(norm), esRanking: /\b(clientes|quien|mas\s+devoluciones|mas\s+caducados)\b/.test(norm), textoOriginal: raw };
         }
-        if (/\b(cuanto\s+(?:he\s+)?gast\w*|total\s+de\s+gastos|cuantos\s+gastos|gastos\s+de)\b/.test(norm)) {
+        if (/\b(cuanto\s+(?:he\s+)?gast\w*|total\s+de\s+gastos|cuantos\s+gastos|gastos\s+de\s+(?:hoy|ayer|la\s+semana|el\s+mes))\b/.test(norm)) {
             return { intent: 'consulta_gastos', periodo: detectarPeriodo(norm), textoOriginal: raw };
         }
         if (/\b(precio|cuanto\s+cuesta|cuanto\s+vale|a\s+como\s+(?:esta|vendo|sale))\b/.test(norm) && !extraerPreciosDeFrase(raw).encontrados) {
@@ -901,17 +921,23 @@
             return { intent: 'consulta_cliente', cliente: cliente || raw.replace(/.*(?:de|del|a|para)\s+/i, '').trim(), clienteRutero, textoOriginal: raw };
         }
 
-        // 3. Gasto del día por voz (ej: "gasto de gasolina 15 dolares", "gaste 5 en almuerzo")
-        if (/\b(gasto|gaste|pague|combustible|gasolina|almuerzo|peaje|viatico)\b/.test(norm) && !/\b(165|340|pequeno|grande|botella|medio\s+litro)\b/.test(norm)) {
-            const normNum = normalizarNumerosHablados(raw);
+        // 3. Gasto del día por voz (ej: "registra gasto por combustible 20 dólares", "diésel 25", "almuerzo 4 con 50")
+        if (/\b(gasto|gastos|gaste|pague|combustible|gasolina|diesel|almuerzo|desayuno|merienda|comida|peaje|viatico|parqueadero|estacionamiento|lavado|mantenimiento|llanta|aceite|hospedaje|hotel)\b/.test(norm) && !/\b(165|340|pequeno|grande|botella|medio\s+litro)\b/.test(norm)) {
+            const normNum = normalizarNumerosHablados(raw)
+                .replace(/\b(\d+)\s*(?:dolares?\s*)?con\s+(\d{1,2})\s*(?:centavos?|ctvs?)?\b/gi, '$1.$2');
             const mMonto = normNum.match(/(\d+(?:[\.,]\d{1,2})?)/);
             const monto = mMonto ? parseFloat(mMonto[1].replace(',', '.')) : 0;
-            let desc = raw.replace(/\b(registra|registrar|anota|anotar|un|el|gasto|gaste|pague|de|por|en|dolares|dolar|\$|\d+(?:[\.,]\d{1,2})?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+            let desc = normNum
+                .replace(/\b(registra|registrar|anota|anotar|guarda|guardar|pon|ponle|un|una|el|la|los|las|gasto|gastos|gaste|pague|de|del|por|en|con|para|hoy|ayer|manana|dolares?|dolar|centavos?|ctvs?)\b/gi, ' ')
+                .replace(/[\$\d\.,]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
             if (!desc) desc = 'Gasto de ruta';
             desc = desc.charAt(0).toUpperCase() + desc.slice(1);
             if (monto > 0) {
                 return { intent: 'gasto', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, descripcion: desc, monto: parseFloat(monto.toFixed(2)), textoOriginal: raw };
             }
+            return { intent: 'iniciar_gasto', fecha: infoFecha.fecha, fechaEtiqueta: infoFecha.etiqueta, descripcion: desc, textoOriginal: raw };
         }
 
         // 4. Carga del camión para CUALQUIER DÍA (hoy, mañana, lunes, 25 de diciembre, etc.)
@@ -4152,18 +4178,22 @@ Reglas:
                     updatedAt: new Date().toISOString()
                 };
                 try {
-                    if (window.appDb && window.appId && window.FB) {
+                    if (navigator.onLine && window.appDb && window.appId && window.FB) {
                         await FB.addDoc(FB.collection(window.appDb, 'artifacts', window.appId, 'public', 'data', 'docsGasto'), gastoObj);
                     } else {
                         setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoObj }, ...prev]);
+                        encolarOperacionOffline('docsGasto', gastoObj);
                     }
                     setBorradorVoz(null);
-                    const respTxt = `✅ Gasto registrado: ${b.descripcion} por $${gastoObj.monto.toFixed(2)}.`;
+                    const respTxt = `✅ Gasto registrado (${fechaTrabajo}): ${b.descripcion} por $${gastoObj.monto.toFixed(2)}.`;
                     agregarMensajeVoz('ia', respTxt);
                     hablarRespuestaVoz(`Gasto de ${b.descripcion} por ${gastoObj.monto.toFixed(2)} dólares registrado.`);
                     mostrarAviso(`✓ Gasto por voz: ${b.descripcion} ($${gastoObj.monto.toFixed(2)})`);
                 } catch(e) {
-                    setError("Error al guardar gasto por voz: " + (e.message || e));
+                    setDocsGasto(prev => [{ id: 'g_' + Date.now(), ...gastoObj }, ...prev]);
+                    encolarOperacionOffline('docsGasto', gastoObj);
+                    setBorradorVoz(null);
+                    mostrarAviso(`✓ Gasto guardado en local: ${b.descripcion} ($${gastoObj.monto.toFixed(2)})`);
                 }
                 return;
             }
@@ -4645,6 +4675,23 @@ Reglas:
                     return;
                 }
 
+                // 8a. INICIAR GASTO CONVERSACIONAL (cuando dice el concepto pero aún no el monto)
+                if (parsed.intent === 'iniciar_gasto') {
+                    const fGasto = parsed.fecha || formNota.fecha || today;
+                    const etiqF = parsed.fechaEtiqueta || fGasto;
+                    setBorradorVoz({
+                        tipo: 'esperando_gasto',
+                        fecha: fGasto,
+                        fechaEtiqueta: etiqF,
+                        descripcion: parsed.descripcion || 'Gasto de ruta',
+                        hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    });
+                    const msg = `🧾 Entendido, gasto de ${parsed.descripcion || 'ruta'} (${etiqF}). ¿De cuántos dólares fue el gasto?`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`¿De cuántos dólares fue el gasto de ${parsed.descripcion || 'ruta'}?`);
+                    return;
+                }
+
                 // 8. GASTO DEL DÍA
                 if (parsed.intent === 'gasto') {
                     const nuevoBorrador = {
@@ -5108,14 +5155,18 @@ Reglas:
                             </div>
 
                             {/* Tarjeta de Borrador Activo (Confirmación rápida visual + por voz) */}
-                            {borradorVoz && borradorVoz.tipo === 'esperando_carga' && (
+                            {borradorVoz && (borradorVoz.tipo === 'esperando_carga' || borradorVoz.tipo === 'esperando_gasto') && (
                                 <div className="bg-sky-50 border-2 border-sky-400 rounded-3xl p-4 shadow-lg flex items-center justify-between gap-3 fade-in">
                                     <div>
                                         <span className="text-[10px] font-black uppercase tracking-wider text-sky-800 block">
-                                            🚚 ESPERANDO CANTIDADES DE CARGA • 📅 {borradorVoz.fechaEtiqueta || borradorVoz.fecha}
+                                            {borradorVoz.tipo === 'esperando_carga'
+                                                ? `🚚 ESPERANDO CANTIDADES DE CARGA • 📅 ${borradorVoz.fechaEtiqueta || borradorVoz.fecha}`
+                                                : `🧾 ESPERANDO MONTO DEL GASTO: ${borradorVoz.descripcion} • 📅 ${borradorVoz.fechaEtiqueta || borradorVoz.fecha}`}
                                         </span>
                                         <p className="text-xs sm:text-sm font-black text-slate-900 mt-0.5">
-                                            Dicta las cantidades (ej. "400 pequeños, 200 grandes y 20 botellas" o simplemente "400, 200 y 20").
+                                            {borradorVoz.tipo === 'esperando_carga'
+                                                ? 'Dicta las cantidades (ej. "400 pequeños, 200 grandes y 20 botellas" o simplemente "400, 200 y 20").'
+                                                : 'Dicta el valor del gasto (ej. "20 dólares" o "4 con 50").'}
                                         </p>
                                     </div>
                                     <button
@@ -5128,7 +5179,7 @@ Reglas:
                                 </div>
                             )}
 
-                            {borradorVoz && borradorVoz.tipo !== 'esperando_carga' && (
+                            {borradorVoz && borradorVoz.tipo !== 'esperando_carga' && borradorVoz.tipo !== 'esperando_gasto' && (
                                 <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 shadow-lg space-y-3 fade-in">
                                     <div className="flex items-start justify-between gap-2">
                                         <div>
