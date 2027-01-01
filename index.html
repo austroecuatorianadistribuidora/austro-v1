@@ -154,26 +154,41 @@
         return null;
     };
 
-    // ── RUTA ÚNICA: ANDRÉS CÁRDENAS (HOJA DE RUTA OFICIAL DESDE LUNES 7 DE DICIEMBRE) ──
+    // ── RUTAS OFICIALES 2027: DOMINGO, LUNES, MARTES LIBRE Y ZONA ORIENTE (MIÉRCOLES + JUEVES = 2 DÍAS CON 1 SOLA CARGA Y LIQUIDACIÓN) ──
     const FECHA_INICIO_HOJA_RUTA = '2026-12-07';
+    const RUTA_ORIENTE_UNIFICADA = {
+        id: 'oriente_unificado',
+        dia: 'Oriente (Miércoles y Jueves)',
+        diaSemana: 'Miércoles y Jueves',
+        zonaGeneral: 'Oriente',
+        esOriente: true,
+        fechaInicio: '2026-12-09',
+        etiquetaInicio: '2 Días • 1 Sola Carga',
+        nombre: 'Oriente (Día 1: Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón • Día 2: Méndez, Patuca, Tayuza, Logroño, Huambi)',
+        zona: 'Oriente (Miércoles y Jueves)',
+        pueblos: ['Plan de Milagro', 'Indanza', 'San Juan Bosco', 'Gualaquiza', 'Limón', 'Méndez', 'Patuca', 'Tayuza', 'Logroño', 'Huambi'],
+        badgeColor: 'bg-emerald-100 text-emerald-950 border-emerald-300'
+    };
     const RUTAS_OFICIALES = [
         {
             id: 'lunes_alausi',
             dia: 'Lunes',
             diaSemana: 'Lunes',
+            zonaGeneral: 'Lunes',
             fechaInicio: '2026-12-07',
-            etiquetaInicio: 'Lunes (incluye Cañar y Tambo)',
-            nombre: 'Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo',
-            zona: 'Lunes: Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo',
-            pueblos: ['Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi', 'Cañar', 'El Tambo'],
+            etiquetaInicio: 'Orden 2027: Cañar → Alausí',
+            nombre: 'Cañar, Tambo, Zhud, Suscal, Javín, Chunchi, Alausí',
+            zona: 'Lunes: Cañar, Tambo, Zhud, Suscal, Javín, Chunchi, Alausí',
+            pueblos: ['Cañar', 'El Tambo', 'Zhud', 'Suscal', 'Javín', 'Chunchi', 'Alausí'],
             badgeColor: 'bg-blue-100 text-blue-900 border-blue-300'
         },
         {
             id: 'martes_canar',
             dia: 'Martes',
             diaSemana: 'Martes',
+            zonaGeneral: 'Libre',
             fechaInicio: '2026-12-08',
-            etiquetaInicio: 'Libre (consolidado en Lunes)',
+            etiquetaInicio: 'Libre',
             nombre: 'Libre',
             zona: 'Martes: Libre',
             pueblos: ['Cuenca', 'Ruta Libre'],
@@ -182,56 +197,67 @@
         },
         {
             id: 'miercoles_oriente1',
-            dia: 'Miércoles',
+            dia: 'Miércoles (Oriente Día 1)',
             diaSemana: 'Miércoles',
+            zonaGeneral: 'Oriente',
+            esOriente: true,
+            diaOriente: 1,
             fechaInicio: '2026-12-09',
-            etiquetaInicio: 'Desde Miércoles 9 dic',
-            nombre: 'San Juan Bosco, Gualaquiza, Limón',
-            zona: 'Miércoles: San Juan Bosco, Gualaquiza, Limón',
-            pueblos: ['San Juan Bosco', 'Gualaquiza', 'Limón'],
+            etiquetaInicio: 'Oriente Día 1',
+            nombre: 'Oriente',
+            detalleDia: 'Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón',
+            zona: 'Oriente - Día 1 (Miércoles): Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón',
+            pueblos: ['Plan de Milagro', 'Indanza', 'San Juan Bosco', 'Gualaquiza', 'Limón'],
             badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300'
         },
         {
             id: 'jueves_oriente2',
-            dia: 'Jueves',
+            dia: 'Jueves (Oriente Día 2)',
             diaSemana: 'Jueves',
+            zonaGeneral: 'Oriente',
+            esOriente: true,
+            diaOriente: 2,
             fechaInicio: '2026-12-10',
-            etiquetaInicio: 'Desde Jueves 10 dic',
-            nombre: 'Méndez, Patuca, Logroño, Huambi',
-            zona: 'Jueves: Méndez, Patuca, Logroño, Huambi',
-            pueblos: ['Méndez', 'Patuca', 'Logroño', 'Huambi'],
+            etiquetaInicio: 'Oriente Día 2 (arranca con sobrante Mié)',
+            nombre: 'Oriente',
+            detalleDia: 'Méndez, Patuca, Tayuza, Logroño, Huambi',
+            zona: 'Oriente - Día 2 (Jueves): Méndez, Patuca, Tayuza, Logroño, Huambi',
+            pueblos: ['Méndez', 'Patuca', 'Tayuza', 'Logroño', 'Huambi'],
             badgeColor: 'bg-teal-100 text-teal-900 border-teal-300'
         },
         {
             id: 'viernes_sabado_libre',
             dia: 'Viernes y Sábado',
             diaSemana: 'Viernes y Sábado',
+            zonaGeneral: 'Libre',
             fechaInicio: '2026-12-11',
             etiquetaInicio: 'Libre',
             nombre: 'Libre',
             zona: 'Viernes y Sábado: Libre',
             pueblos: ['Cuenca', 'Ruta Libre'],
+            esLibre: true,
             badgeColor: 'bg-slate-100 text-slate-800 border-slate-300'
         },
         {
             id: 'domingo_yunguilla',
             dia: 'Domingo',
             diaSemana: 'Domingo',
+            zonaGeneral: 'Domingo',
             fechaInicio: '2026-12-13',
-            etiquetaInicio: 'Desde Domingo 13 dic',
-            nombre: 'Girón, Yunguilla',
-            zona: 'Domingo: Girón, Yunguilla',
-            pueblos: ['Girón', 'Yunguilla', 'La Unión', 'Santa Isabel'],
+            etiquetaInicio: 'Orden 2027: La Victoria → La Unión',
+            nombre: 'La Victoria, Girón, Yunguilla, Santa Isabel, La Unión',
+            zona: 'Domingo: La Victoria, Girón, Yunguilla, Santa Isabel, La Unión',
+            pueblos: ['La Victoria', 'Girón', 'Yunguilla', 'Santa Isabel', 'La Unión'],
             badgeColor: 'bg-amber-100 text-amber-900 border-amber-300'
         }
     ];
 
     const TODOS_LOS_PUEBLOS = [
-        'Alausí', 'Javín', 'Zhud', 'Suscal', 'Chunchi',
-        'Cañar', 'El Tambo',
-        'San Juan Bosco', 'Gualaquiza', 'Limón',
-        'Méndez', 'Patuca', 'Logroño', 'Huambi',
-        'Girón', 'Yunguilla', 'La Unión', 'Santa Isabel'
+        'Oriente',
+        'La Victoria', 'Girón', 'Yunguilla', 'Santa Isabel', 'La Unión',
+        'Cañar', 'El Tambo', 'Zhud', 'Suscal', 'Javín', 'Chunchi', 'Alausí',
+        'Plan de Milagro', 'Indanza', 'San Juan Bosco', 'Gualaquiza', 'Limón',
+        'Méndez', 'Patuca', 'Tayuza', 'Logroño', 'Huambi'
     ];
 
     // ── RUTERO FIJO OFICIAL DE DOMINGO (GIRÓN / YUNGUILLA) EN ORDEN EXACTO DE VISITA ──
@@ -446,6 +472,65 @@
         }
     };
 
+    // ── CICLO ORIENTE DE 2 DÍAS (MIÉRCOLES DÍA 1 + JUEVES DÍA 2 = 1 SOLA CARGA Y 1 SOLA VENTA/UTILIDAD) ──
+    const obtenerRangoCicloOriente = (fechaIso) => {
+        try {
+            const f = fechaIso || new Date().toISOString().split('T')[0];
+            const d = new Date(f + 'T12:00:00');
+            const day = d.getDay(); // 3 = Miércoles, 4 = Jueves
+            if (day === 3) {
+                const jue = new Date(d);
+                jue.setDate(d.getDate() + 1);
+                const juevesIso = jue.toISOString().split('T')[0];
+                return {
+                    esOriente: true,
+                    diaOriente: 1,
+                    miercoles: f,
+                    jueves: juevesIso,
+                    fechas: [f, juevesIso],
+                    etiqueta: `Oriente (Mié ${f} + Jue ${juevesIso})`
+                };
+            }
+            if (day === 4) {
+                const mie = new Date(d);
+                mie.setDate(d.getDate() - 1);
+                const miercolesIso = mie.toISOString().split('T')[0];
+                return {
+                    esOriente: true,
+                    diaOriente: 2,
+                    miercoles: miercolesIso,
+                    jueves: f,
+                    fechas: [miercolesIso, f],
+                    etiqueta: `Oriente (Mié ${miercolesIso} + Jue ${f})`
+                };
+            }
+            return { esOriente: false, diaOriente: 0, miercoles: f, jueves: f, fechas: [f], etiqueta: f };
+        } catch (e) {
+            return { esOriente: false, diaOriente: 0, miercoles: fechaIso, jueves: fechaIso, fechas: [fechaIso], etiqueta: fechaIso };
+        }
+    };
+
+    // Obtiene el Miércoles del ciclo Oriente correspondiente a una fecha (para asignar la carga de Oriente siempre a Mié+Jue)
+    const obtenerMiercolesOrienteCercano = (fechaIso) => {
+        try {
+            const f = fechaIso || new Date().toISOString().split('T')[0];
+            const d = new Date(f + 'T12:00:00');
+            const day = d.getDay();
+            if (day === 3) return f;
+            if (day === 4) {
+                const mie = new Date(d); mie.setDate(d.getDate() - 1);
+                return mie.toISOString().split('T')[0];
+            }
+            // Si está en Domingo, Lunes o Martes → apunta al Miércoles de esta misma semana; si es Viernes/Sábado → al próximo Miércoles
+            const diff = day <= 2 ? (3 - day) : (10 - day);
+            const proxMie = new Date(d);
+            proxMie.setDate(d.getDate() + diff);
+            return proxMie.toISOString().split('T')[0];
+        } catch (e) {
+            return fechaIso;
+        }
+    };
+
     // ═══════════════════════════════════════════════════════════════════════════
     // UTILIDADES DE HORA DE VISITA Y MOTOR IA CONVERSACIONAL POR VOZ (LOCAL + GEMINI)
     // ═══════════════════════════════════════════════════════════════════════════
@@ -610,6 +695,13 @@
                 const d = new Date(anio, mesIdx, diaNum, 12, 0, 0);
                 return { fecha: fmtIso(d), etiqueta: `${diasNom[d.getDay()]} ${fmtIso(d)}`, encontrada: true };
             }
+        }
+
+        // Mención directa de "Oriente" → apunta al ciclo Oriente (Miércoles + Jueves) de la semana correspondiente
+        if (/\boriente\b/.test(norm)) {
+            const mieIso = obtenerMiercolesOrienteCercano(baseStr);
+            const cicloO = obtenerRangoCicloOriente(mieIso);
+            return { fecha: mieIso, etiqueta: `Oriente 2 Días (${cicloO.miercoles} y ${cicloO.jueves})`, encontrada: true, esOriente: true };
         }
 
         // Día de la semana: "para el lunes", "del miércoles", "el domingo"
@@ -1133,7 +1225,14 @@ Hablas en español natural, cercano, claro y breve (ideal para escucharse en voz
 PUEDES CONVERSAR NORMALMENTE sobre cualquier pregunta, consejo de ruta, análisis de ventas, utilidad, caducados o planificación, Y ADEMÁS ejecutar registros en la app.
 
 FECHA ACTUAL: ${hoyIso} (${obtenerRutaPorFecha(hoyIso).dia}: ${obtenerRutaPorFecha(hoyIso).nombre}).
-RUTAS OFICIALES: Lunes (Alausí, Javín, Zhud, Suscal, Chunchi, Cañar, El Tambo), Martes (Libre), Miércoles (San Juan Bosco, Gualaquiza, Limón), Jueves (Méndez, Patuca, Logroño, Huambi), Viernes-Sábado (Libre), Domingo (Girón, Yunguilla).
+RUTAS OFICIALES 2027:
+- Domingo: La Victoria, Girón, Yunguilla, Santa Isabel, La Unión.
+- Lunes: Cañar, Tambo, Zhud, Suscal, Javín, Chunchi, Alausí.
+- Martes: Libre.
+- Zona General ORIENTE (2 días con 1 sola carga y 1 sola liquidación de ventas y utilidad):
+  • Día 1 (Miércoles): Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón.
+  • Día 2 (Jueves): Méndez, Patuca, Tayuza, Logroño, Huambi (arranca con la carga sobrante del Miércoles).
+- Viernes y Sábado: Libre.
 PRODUCTOS OFICIALES (PVD / Costo):
 - p1: Vaso 165g (pequeño/chico) = $0.42 (costo $0.31)
 - p2: Vaso 340g (grande) = $0.84 (costo $0.70)
@@ -2411,14 +2510,16 @@ REGLAS CLAVE:
             mostrarAviso(`✓ Cuadre asentado en firme: ${cf.totalUnidades} u. vendidas • $${cf.totalMonto.toFixed(2)}`);
         };
 
-        // ── PANTALLA ADJUNTA EN TIEMPO REAL (SOLO 2027 DESDE 0) ──
+        // ── PANTALLA ADJUNTA EN TIEMPO REAL (SOLO 2027 DESDE 0 • EN ORIENTE UNIFICA MIÉRCOLES + JUEVES EN 1 SOLO BLOQUE) ──
         const resumenTiempoRealAdjunto = useMemo(() => {
             const fechaDiaActivo = formNota.fecha || today;
+            const cicloOriente = obtenerRangoCicloOriente(fechaDiaActivo);
 
-            // Solo las notas de venta reales grabadas en el día seleccionado (operación 2027)
+            // En Oriente (Miércoles o Jueves), las ventas de ambos días forman 1 solo bloque unificado
             const notasFiltradas = ordenarPorIngreso((ventasNotas2027 || []).filter(v => {
                 if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
-                return (v.fecha || today) === fechaDiaActivo;
+                const fv = v.fecha || today;
+                return cicloOriente.esOriente ? cicloOriente.fechas.includes(fv) : (fv === fechaDiaActivo);
             }));
 
             const porProducto = PRODUCTOS_POLACA.map(p => {
@@ -2456,6 +2557,9 @@ REGLAS CLAVE:
 
             return {
                 fechaDiaActivo,
+                esOriente: cicloOriente.esOriente,
+                cicloOriente,
+                etiquetaJornada: cicloOriente.esOriente ? 'Oriente (Mié+Jue)' : 'Hoy',
                 notas: notasFiltradas,
                 porProducto,
                 totalNotas: notasFiltradas.length,
@@ -2464,7 +2568,7 @@ REGLAS CLAVE:
                 totalCostoVendido,
                 totalUtilidadVenta
             };
-        }, [ventasNotas, formNota.fecha, today]);
+        }, [ventasNotas2027, formNota.fecha, today]);
 
         // ── HOJA DE RUTA GENERAL ÚNICA (CON RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL) ──
         const [filtroHojaRuta, setFiltroHojaRuta] = useState('todas');
@@ -2493,8 +2597,8 @@ REGLAS CLAVE:
         const hojaDeRutaData = useMemo(() => {
             const todasNotasReales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme);
             const todasDevs = (docsDevolucion || []);
-            // Lunes ahora consolida Lunes + Martes (Cañar/Tambo); Martes queda libre
-            const ordenRutas = ['lunes_alausi', 'miercoles_oriente1', 'jueves_oriente2', 'domingo_yunguilla'];
+            // Estructura 2027: Domingo, Lunes (Martes Libre) y Zona General ORIENTE (Miércoles Día 1 + Jueves Día 2)
+            const ordenRutas = ['domingo_yunguilla', 'lunes_alausi', 'oriente_unificado'];
             const qBusq = normTxt(busquedaHojaRuta);
 
             // Mapa rápido de devoluciones vinculadas por notaLinkId
@@ -2503,16 +2607,18 @@ REGLAS CLAVE:
                 if (d.notaLinkId) devPorLinkId[d.notaLinkId] = d;
             });
 
-            // Helper: los registros históricos de Martes (Cañar/El Tambo) se consolidan en la ruta del Lunes
+            // Helper: Martes histórico → Lunes; Miércoles y Jueves → Zona General ORIENTE
             const rutaConsolidadaDeFecha = (fechaStr) => {
                 const rId = obtenerRutaPorFecha(fechaStr || today).id;
-                return rId === 'martes_canar' ? 'lunes_alausi' : rId;
+                if (rId === 'martes_canar') return 'lunes_alausi';
+                if (rId === 'miercoles_oriente1' || rId === 'jueves_oriente2') return 'oriente_unificado';
+                return rId;
             };
 
             return ordenRutas.map(rid => {
-                const ruta = RUTAS_OFICIALES.find(r => r.id === rid);
+                const ruta = rid === 'oriente_unificado' ? RUTA_ORIENTE_UNIFICADA : RUTAS_OFICIALES.find(r => r.id === rid);
 
-                // Todas las notas y devoluciones históricas de esta ruta (incluyendo Martes dentro de Lunes)
+                // Todas las notas y devoluciones históricas de esta ruta/zona
                 const notasHistoricasRuta = ordenarPorIngreso(
                     todasNotasReales.filter(v => rutaConsolidadaDeFecha(v.fecha || today) === rid)
                 );
@@ -2535,6 +2641,21 @@ REGLAS CLAVE:
                             match.aliases = [...new Set([...(match.aliases || []), cm.nombre, ...(cm.aliases || [])])];
                         } else {
                             listaBase.push({ ...cm, aliases: [...(cm.aliases || [cm.nombre])] });
+                        }
+                    });
+                }
+                // Si es Oriente, fusionar clientes de Miércoles (Día 1) y Jueves (Día 2) en orden de ruta
+                if (rid === 'oriente_unificado') {
+                    ['miercoles_oriente1', 'jueves_oriente2'].forEach(subId => {
+                        if (Array.isArray(ruterosFijos[subId])) {
+                            ruterosFijos[subId].forEach(co => {
+                                const match = buscarMejorClienteRutero({ cliente: co.nombre }, listaBase);
+                                if (match) {
+                                    match.aliases = [...new Set([...(match.aliases || []), co.nombre, ...(co.aliases || [])])];
+                                } else {
+                                    listaBase.push({ ...co, aliases: [...(co.aliases || [co.nombre])] });
+                                }
+                            });
                         }
                     });
                 }
@@ -2937,7 +3058,9 @@ REGLAS CLAVE:
             const q = normTxt(formNota.cliente);
             if (!q || q.length < 1) return [];
             const rutaActId = obtenerRutaPorFecha(formNota.fecha || today).id;
-            const rutaObjetivo = rutaActId === 'martes_canar' ? 'lunes_alausi' : rutaActId;
+            const rutaObjetivo = rutaActId === 'martes_canar'
+                ? 'lunes_alausi'
+                : ((rutaActId === 'miercoles_oriente1' || rutaActId === 'jueves_oriente2') ? 'oriente_unificado' : rutaActId);
             const coincidencias = [];
             for (let i = 0; i < listadoUnicoClientes.length; i++) {
                 const c = listadoUnicoClientes[i];
@@ -3148,8 +3271,14 @@ REGLAS CLAVE:
                 setError("Ingresa la cantidad cargada en al menos 1 producto al iniciar la ruta.");
                 return;
             }
-            const fechaCarga = formCargaDia.fecha || today;
-            const ciudadCarga = (formCargaDia.ciudad || '').trim() || obtenerRutaPorFecha(fechaCarga).nombre || 'Ruta del Día';
+            const fechaInput = formCargaDia.fecha || today;
+            const textoCiudadNorm = normTxt(formCargaDia.ciudad);
+            const esCargaOriente = textoCiudadNorm.includes('oriente') || obtenerRangoCicloOriente(fechaInput).esOriente;
+            const fechaCarga = esCargaOriente ? obtenerMiercolesOrienteCercano(fechaInput) : fechaInput;
+            const cicloCarga = obtenerRangoCicloOriente(fechaCarga);
+            const ciudadCarga = esCargaOriente
+                ? 'Oriente'
+                : ((formCargaDia.ciudad || '').trim() || obtenerRutaPorFecha(fechaCarga).nombre || 'Ruta del Día');
             const itemsCarga = [
                 { id: 'p1', nombreCorto: 'Vaso 165g', q: q1, costo: 0.31, pvd: 0.42 },
                 { id: 'p2', nombreCorto: 'Vaso 340g', q: q2, costo: 0.70, pvd: 0.84 },
@@ -3162,6 +3291,10 @@ REGLAS CLAVE:
                 fecha: fechaCarga,
                 ciudad: ciudadCarga,
                 rutaNombre: ciudadCarga,
+                zonaGeneral: esCargaOriente ? 'Oriente' : ciudadCarga,
+                esCargaOriente,
+                fechaInicioCiclo: esCargaOriente ? cicloCarga.miercoles : fechaCarga,
+                fechaFinCiclo: esCargaOriente ? cicloCarga.jueves : fechaCarga,
                 p1: q1,
                 p2: q2,
                 p3: q3,
@@ -3221,10 +3354,17 @@ REGLAS CLAVE:
             } catch(e) {}
         };
 
-        // Resumen de Carga del Día vs Vendido en el Día (SOLO 2027 DESDE 0)
+        // Resumen de Carga vs Vendido (SOLO 2027 DESDE 0 • EN ORIENTE CUBRE MIÉRCOLES + JUEVES CON ARRASTRE DE SOBRANTE AL JUEVES)
         const resumenCargaVsVentaDia = useMemo(() => {
             const fDia = formCargaDia.fecha || today;
-            const cargasDelDia = (cargas2027 || []).filter(c => (c.fecha || '') === fDia);
+            const ciclo = obtenerRangoCicloOriente(fDia);
+            const cargasDelDia = (cargas2027 || []).filter(c => {
+                const fc = c.fecha || '';
+                if (ciclo.esOriente) {
+                    return ciclo.fechas.includes(fc) || (c.esCargaOriente && (c.fechaInicioCiclo === ciclo.miercoles || c.fechaFinCiclo === ciclo.jueves));
+                }
+                return fc === fDia;
+            });
             const cargado = { p1: 0, p2: 0, p3: 0 };
             cargasDelDia.forEach(c => {
                 if (c.p1 !== undefined || c.p2 !== undefined || c.p3 !== undefined) {
@@ -3239,12 +3379,21 @@ REGLAS CLAVE:
                 }
             });
 
-            // Notas de venta del día (con valor cobrado)
+            // Notas de venta (en Oriente une Miércoles Día 1 + Jueves Día 2 como una sola zona Oriente)
             const vendido = { p1: 0, p2: 0, p3: 0 };
+            const vendidoMie = { p1: 0, p2: 0, p3: 0 };
+            const vendidoJue = { p1: 0, p2: 0, p3: 0 };
             const valorVendidoPorProd = { p1: 0, p2: 0, p3: 0 };
-            let valorVendido = 0;
-            const notasDelDia = ordenarPorIngreso((ventasNotas2027 || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === fDia));
+            let valorVendido = 0, valorVendidoMie = 0, valorVendidoJue = 0;
+
+            const notasDelDia = ordenarPorIngreso((ventasNotas2027 || []).filter(v => {
+                if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
+                const fv = v.fecha || '';
+                return ciclo.esOriente ? ciclo.fechas.includes(fv) : (fv === fDia);
+            }));
             notasDelDia.forEach(v => {
+                const esMie = ciclo.esOriente && v.fecha === ciclo.miercoles;
+                const esJue = ciclo.esOriente && v.fecha === ciclo.jueves;
                 (v.items || []).forEach(it => {
                     const pid = normalizarIdProducto(it);
                     if (!pid) return;
@@ -3252,21 +3401,52 @@ REGLAS CLAVE:
                     const base = PRODUCTOS_POLACA.find(p => p.id === pid);
                     const sub = Number(it.subtotal) || (q * (parseFloat(it.pvd) || base.pvd));
                     vendido[pid] += q;
+                    if (esMie) { vendidoMie[pid] += q; valorVendidoMie += sub; }
+                    if (esJue) { vendidoJue[pid] += q; valorVendidoJue += sub; }
                     valorVendidoPorProd[pid] += sub;
                     valorVendido += sub;
                 });
             });
 
-            // DEVOLUCIONES = REPOSICIÓN: el producto sale del camión pero NO se cobra (venta sin valor, $0.00)
-            const devolucionesDelDia = [...(docsDevolucion2027 || []).filter(d => (d.fecha || '') === fDia)]
-                .sort((a, b) => claveOrdenIngreso(a) - claveOrdenIngreso(b));
+            // DEVOLUCIONES = REPOSICIÓN (en Oriente une Miércoles + Jueves)
+            const devolucionesDelDia = [...(docsDevolucion2027 || []).filter(d => {
+                const fd = d.fecha || '';
+                return ciclo.esOriente ? ciclo.fechas.includes(fd) : (fd === fDia);
+            })].sort((a, b) => claveOrdenIngreso(a) - claveOrdenIngreso(b));
+
             const repuesto = { p1: 0, p2: 0, p3: 0 };
+            const repuestoMie = { p1: 0, p2: 0, p3: 0 };
+            const repuestoJue = { p1: 0, p2: 0, p3: 0 };
             devolucionesDelDia.forEach(d => {
+                const esMie = ciclo.esOriente && d.fecha === ciclo.miercoles;
+                const esJue = ciclo.esOriente && d.fecha === ciclo.jueves;
                 (d.items || []).forEach(it => {
                     const pid = normalizarIdProducto(it);
-                    if (pid) repuesto[pid] += (parseInt(it.q) || 0);
+                    const q = parseInt(it.q) || 0;
+                    if (pid) {
+                        repuesto[pid] += q;
+                        if (esMie) repuestoMie[pid] += q;
+                        if (esJue) repuestoJue[pid] += q;
+                    }
                 });
             });
+
+            // Sobrante con el que arranca el Jueves (Carga Inicial Oriente - Salida del Miércoles Día 1)
+            const salidaMie = {
+                p1: vendidoMie.p1 + repuestoMie.p1,
+                p2: vendidoMie.p2 + repuestoMie.p2,
+                p3: vendidoMie.p3 + repuestoMie.p3
+            };
+            const salidaJue = {
+                p1: vendidoJue.p1 + repuestoJue.p1,
+                p2: vendidoJue.p2 + repuestoJue.p2,
+                p3: vendidoJue.p3 + repuestoJue.p3
+            };
+            const sobranteParaJueves = {
+                p1: cargado.p1 - salidaMie.p1,
+                p2: cargado.p2 - salidaMie.p2,
+                p3: cargado.p3 - salidaMie.p3
+            };
 
             const porProducto = PRODUCTOS_POLACA.map(p => {
                 const c = cargado[p.id], v = vendido[p.id], r = repuesto[p.id];
@@ -3294,12 +3474,22 @@ REGLAS CLAVE:
 
             return {
                 fecha: fDia,
+                esOriente: ciclo.esOriente,
+                cicloOriente: ciclo,
                 cargasDelDia,
                 notasDelDia,
                 devolucionesDelDia,
                 cargado,
                 vendido,
                 repuesto,
+                salidaMie,
+                salidaJue,
+                sobranteParaJueves,
+                totalSalidaMie: salidaMie.p1 + salidaMie.p2 + salidaMie.p3,
+                totalSalidaJue: salidaJue.p1 + salidaJue.p2 + salidaJue.p3,
+                totalSobranteParaJueves: sobranteParaJueves.p1 + sobranteParaJueves.p2 + sobranteParaJueves.p3,
+                valorVendidoMie: parseFloat(valorVendidoMie.toFixed(2)),
+                valorVendidoJue: parseFloat(valorVendidoJue.toFixed(2)),
                 restante: {
                     p1: cargado.p1 - vendido.p1 - repuesto.p1,
                     p2: cargado.p2 - vendido.p2 - repuesto.p2,
@@ -3980,14 +4170,29 @@ REGLAS CLAVE:
         // 6. CAJA Y UTILIDAD REAL: DÍA INDIVIDUAL Y TOTAL POR FECHAS (SI SE SOLICITA)
         // Fórmula: Utilidad de Venta - Gastos - Devoluciones = Utilidad Real
         // ═══════════════════════════════════════════════════════════════════════════
+        const cicloHoyCajaInit = obtenerRangoCicloOriente(today);
         const [fechaCajaDia, setFechaCajaDia] = useState(today);
         const [mesCaja, setMesCaja] = useState(today.substring(0, 7));
         const [mostrarTotalPorFechas, setMostrarTotalPorFechas] = useState(false);
-        const [fechaUtilidadDesde, setFechaUtilidadDesde] = useState(today);
-        const [fechaUtilidadHasta, setFechaUtilidadHasta] = useState(today);
+        const [fechaUtilidadDesde, setFechaUtilidadDesde] = useState(cicloHoyCajaInit.esOriente ? cicloHoyCajaInit.miercoles : today);
+        const [fechaUtilidadHasta, setFechaUtilidadHasta] = useState(cicloHoyCajaInit.esOriente ? cicloHoyCajaInit.jueves : today);
         const [mostrarGastosPorFechas, setMostrarGastosPorFechas] = useState(false);
         const [fechaGastoDesde, setFechaGastoDesde] = useState('');
         const [fechaGastoHasta, setFechaGastoHasta] = useState(today);
+
+        // Si la fecha activa de trabajo cambia a Miércoles o Jueves (Oriente), sincronizar Venta y Utilidad como 1 solo bloque Oriente (Mié+Jue)
+        useEffect(() => {
+            const f = formNota.fecha || today;
+            const c = obtenerRangoCicloOriente(f);
+            setFechaCajaDia(f);
+            if (c.esOriente) {
+                setFechaUtilidadDesde(c.miercoles);
+                setFechaUtilidadHasta(c.jueves);
+            } else {
+                setFechaUtilidadDesde(f);
+                setFechaUtilidadHasta(f);
+            }
+        }, [formNota.fecha]);
 
         const resumenGastosSeparados = useMemo(() => {
             const fechaDiaGasto = formGastoAgil.fecha || today;
@@ -4104,19 +4309,28 @@ REGLAS CLAVE:
                 };
             };
 
-            const diario = calcularEnRango(fechaCajaDia, fechaCajaDia);
+            const cicloCaja = obtenerRangoCicloOriente(fechaCajaDia || today);
+            // En Oriente (Miércoles o Jueves), el resultado de la jornada une ambos días como 1 solo bloque Oriente
+            const diario = cicloCaja.esOriente
+                ? calcularEnRango(cicloCaja.miercoles, cicloCaja.jueves)
+                : calcularEnRango(fechaCajaDia, fechaCajaDia);
             const semanal = calcularEnRango(semInfo.inicio, semInfo.fin);
             const mensual = calcularEnRango(`${mesCaja}-01`, `${mesCaja}-31`);
-            const porFechas = calcularEnRango(fechaUtilidadDesde, fechaUtilidadHasta);
+            // Si el usuario selecciona solo Miércoles o solo Jueves en Desde=Hasta, automáticamente considera el bloque Oriente completo (Mié+Jue)
+            const cicloFiltroUnico = (fechaUtilidadDesde && fechaUtilidadDesde === fechaUtilidadHasta) ? obtenerRangoCicloOriente(fechaUtilidadDesde) : null;
+            const porFechas = (cicloFiltroUnico && cicloFiltroUnico.esOriente)
+                ? calcularEnRango(cicloFiltroUnico.miercoles, cicloFiltroUnico.jueves)
+                : calcularEnRango(fechaUtilidadDesde, fechaUtilidadHasta);
 
             return {
                 semInfo,
+                cicloCaja,
                 diario,
                 semanal,
                 mensual,
                 porFechas
             };
-        }, [ventasNotas, docsGasto, docsDevolucion, docsCompra, fechaCajaDia, mesCaja, fechaUtilidadDesde, fechaUtilidadHasta, today]);
+        }, [ventasNotas2027, docsGasto2027, docsDevolucion2027, docsCompra2027, fechaCajaDia, mesCaja, fechaUtilidadDesde, fechaUtilidadHasta, today]);
 
         // ── COMPARTIR NOTA POR WHATSAPP Y DESCARGAR PDF ──
         const compartirNotaWhatsApp = (venta) => {
@@ -4281,7 +4495,8 @@ REGLAS CLAVE:
 
         // Todos los clientes conocidos del rutero (priorizando los de la ruta del día activo)
         const todosClientesParaVoz = useMemo(() => {
-            const rutaActivaId = obtenerRutaPorFecha(formNota.fecha || today).id;
+            const rRaw = obtenerRutaPorFecha(formNota.fecha || today);
+            const rutaActivaId = rRaw.esOriente ? 'oriente_unificado' : (rRaw.id === 'martes_canar' ? 'lunes_alausi' : rRaw.id);
             const deHoy = hojaDeRutaData.find(r => r.ruta.id === rutaActivaId)?.clientes || [];
             const otros = hojaDeRutaData.filter(r => r.ruta.id !== rutaActivaId).flatMap(r => r.clientes || []);
             return [...deHoy, ...otros];
@@ -4430,13 +4645,16 @@ REGLAS CLAVE:
             const horaExacta = b.hora || new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             const horaCorta = horaExacta.slice(0, 5);
 
-            // CASO A: CARGA DEL CAMIÓN (PARA HOY, MAÑANA O CUALQUIER DÍA)
+            // CASO A: CARGA DEL CAMIÓN (PARA HOY, MAÑANA, ORIENTE 2 DÍAS O CUALQUIER DÍA)
             if (b.tipo === 'carga') {
                 const q1 = parseInt(b.p1) || 0;
                 const q2 = parseInt(b.p2) || 0;
                 const q3 = parseInt(b.p3) || 0;
                 const totalUnids = q1 + q2 + q3;
-                const ciudadCarga = b.ciudad || rutaDia.nombre || 'Ruta del Día';
+                const esCargaOriente = normTxt(b.ciudad).includes('oriente') || obtenerRangoCicloOriente(fechaTrabajo).esOriente;
+                const fechaCargaFinal = esCargaOriente ? obtenerMiercolesOrienteCercano(fechaTrabajo) : fechaTrabajo;
+                const cicloCarga = obtenerRangoCicloOriente(fechaCargaFinal);
+                const ciudadCarga = esCargaOriente ? 'Oriente' : (b.ciudad || rutaDia.nombre || 'Ruta del Día');
                 const itemsCarga = [
                     { id: 'p1', nombreCorto: 'Vaso 165g', q: q1, costo: 0.31, pvd: 0.42 },
                     { id: 'p2', nombreCorto: 'Vaso 340g', q: q2, costo: 0.70, pvd: 0.84 },
@@ -4445,11 +4663,15 @@ REGLAS CLAVE:
                 const valorVentaEsperado = parseFloat(((q1 * 0.42) + (q2 * 0.84) + (q3 * 1.04)).toFixed(2));
                 const costoTotalCarga = parseFloat(((q1 * 0.31) + (q2 * 0.70) + (q3 * 0.89)).toFixed(2));
                 const payload = {
-                    fecha: fechaTrabajo,
+                    fecha: fechaCargaFinal,
                     hora: horaExacta,
                     horaIngreso: horaExacta,
                     ciudad: ciudadCarga,
                     rutaNombre: ciudadCarga,
+                    zonaGeneral: esCargaOriente ? 'Oriente' : ciudadCarga,
+                    esCargaOriente,
+                    fechaInicioCiclo: esCargaOriente ? cicloCarga.miercoles : fechaCargaFinal,
+                    fechaFinCiclo: esCargaOriente ? cicloCarga.jueves : fechaCargaFinal,
                     p1: q1, p2: q2, p3: q3,
                     items: itemsCarga,
                     totalUnidades: totalUnids,
@@ -4468,13 +4690,15 @@ REGLAS CLAVE:
                         encolarOperacionOffline('despachos', payload);
                     }
                     setBorradorVoz(null);
-                    const esHoy = fechaTrabajo === (formNota.fecha || today);
-                    const etiqF = b.fechaEtiqueta || fechaTrabajo;
-                    const rest = esHoy ? construirTextoRestanteCamion({ p1: 0, p2: 0, p3: 0 }, { p1: q1, p2: q2, p3: q3 }) : null;
-                    const respTxt = `✅ Carga registrada para ${etiqF} (${rutaDia.dia}): ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalUnids} u. • Meta de venta $${valorVentaEsperado.toFixed(2)}).${rest ? ' ' + rest.frase : ''}`;
+                    const etiqF = esCargaOriente ? `Oriente (Mié ${cicloCarga.miercoles} y Jue ${cicloCarga.jueves})` : (b.fechaEtiqueta || fechaCargaFinal);
+                    const esCicloActivo = esCargaOriente
+                        ? cicloCarga.fechas.includes(formNota.fecha || today)
+                        : (fechaCargaFinal === (formNota.fecha || today));
+                    const rest = esCicloActivo ? construirTextoRestanteCamion({ p1: 0, p2: 0, p3: 0 }, { p1: q1, p2: q2, p3: q3 }) : null;
+                    const respTxt = `✅ Carga registrada para ${etiqF}: ${q1} de 165g, ${q2} de 340g y ${q3} botellas (${totalUnids} u. • Meta de venta $${valorVentaEsperado.toFixed(2)}).${esCargaOriente ? ' Esta misma carga cubre Miércoles y Jueves (el Jueves arranca con el sobrante del Miércoles).' : ''}${rest ? ' ' + rest.frase : ''}`;
                     agregarMensajeVoz('ia', respTxt, { tipoTarjeta: 'carga_guardada', monto: valorVentaEsperado, restante: rest });
-                    hablarRespuestaVoz(`Carga para ${etiqF} registrada. Total ${totalUnids} unidades, meta de venta ${valorVentaEsperado.toFixed(2)} dólares.`);
-                    mostrarAviso(`✓ Carga grabada (${fechaTrabajo}): ${totalUnids} u. ($${valorVentaEsperado.toFixed(2)})`);
+                    hablarRespuestaVoz(`Carga para ${esCargaOriente ? 'Oriente miércoles y jueves' : etiqF} registrada. Total ${totalUnids} unidades, meta de venta ${valorVentaEsperado.toFixed(2)} dólares.`);
+                    mostrarAviso(`✓ Carga grabada (${etiqF}): ${totalUnids} u. ($${valorVentaEsperado.toFixed(2)})`);
                 } catch(e) {
                     setCargas(prev => [{ id: 'carga_' + Date.now(), ...payload }, ...prev]);
                     encolarOperacionOffline('despachos', payload);
@@ -4535,14 +4759,15 @@ REGLAS CLAVE:
                 // Si es cliente con nombre y no está en el rutero de la ruta actual, agregarlo automáticamente para construir la ruta!
                 let ruteroClienteIdFinal = b.ruteroClienteId || null;
                 let agregadoARuta = false;
-                if (!esConsumidorFinal(clienteFinal) && rutaDia.id !== 'viernes_sabado_libre') {
-                    const listaActualRuta = obtenerListaEditableRuta(rutaDia.id);
+                if (!esConsumidorFinal(clienteFinal) && !rutaDia.esLibre) {
+                    const rutaTargetId = rutaDia.esOriente ? 'oriente_unificado' : rutaDia.id;
+                    const listaActualRuta = obtenerListaEditableRuta(rutaTargetId);
                     const yaExiste = buscarMejorClienteRutero({ cliente: clienteFinal, ruteroClienteId: ruteroClienteIdFinal }, listaActualRuta);
                     if (yaExiste) {
                         ruteroClienteIdFinal = yaExiste.id;
                     } else {
                         const nuevoCli = {
-                            id: `cli_${rutaDia.id}_${Date.now()}`,
+                            id: `cli_${rutaTargetId}_${Date.now()}`,
                             nombre: clienteFinal,
                             telefono: '',
                             datos: ciudadFinal !== rutaDia.nombre ? ciudadFinal : '',
@@ -4550,7 +4775,7 @@ REGLAS CLAVE:
                         };
                         ruteroClienteIdFinal = nuevoCli.id;
                         agregadoARuta = true;
-                        guardarRuteroRuta(rutaDia.id, [...listaActualRuta, nuevoCli]);
+                        guardarRuteroRuta(rutaTargetId, [...listaActualRuta, nuevoCli]);
                     }
                 }
 
@@ -4954,7 +5179,8 @@ REGLAS CLAVE:
 
                 // 5. CONSULTA: QUIÉN SIGUE EN LA RUTA
                 if (parsed.intent === 'consulta_siguiente') {
-                    const rutaActivaId = obtenerRutaPorFecha(formNota.fecha || today).id;
+                    const rRaw = obtenerRutaPorFecha(formNota.fecha || today);
+                    const rutaActivaId = rRaw.esOriente ? 'oriente_unificado' : rRaw.id;
                     const rutaInfo = hojaDeRutaData.find(r => r.ruta.id === rutaActivaId);
                     if (!rutaInfo || rutaInfo.clientes.length === 0) {
                         const msg = 'No hay clientes fijos cargados en la ruta de hoy todavía. A medida que dictes tus visitas, la ruta se irá armando con sus horarios.';
@@ -5222,22 +5448,27 @@ REGLAS CLAVE:
                 if (parsed.intent === 'consulta_ruta_dia') {
                     const fR = parsed.fecha || formNota.fecha || today;
                     const rObj = obtenerRutaPorFecha(fR);
-                    const rData = hojaDeRutaData.find(r => r.ruta.id === (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id));
+                    const rTargetId = rObj.esOriente ? 'oriente_unificado' : (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id);
+                    const rData = hojaDeRutaData.find(r => r.ruta.id === rTargetId);
                     if (rObj.esLibre || rObj.id === 'viernes_sabado_libre') {
                         const msg = `📅 Para ${parsed.fechaEtiqueta || fR} (${rObj.dia}): Ruta Libre. ${rObj.id === 'martes_canar' ? '(Cañar y El Tambo ahora se hacen el Lunes).' : ''}`;
                         agregarMensajeVoz('ia', msg);
                         hablarRespuestaVoz(`Para ${parsed.fechaEtiqueta || rObj.dia} tienes ruta libre.`);
                         return;
                     }
-                    const msg = `🗺️ Ruta para ${parsed.fechaEtiqueta || fR} (${rObj.dia}): ${rObj.nombre}. Tiene ${rData ? rData.totalClientes : 0} clientes consolidados, con venta real promedio de $${rData ? rData.ventaRealRutaMonto.toFixed(2) : '0.00'} (${rData ? rData.ventaRealRutaUnidades : 0} u.).`;
+                    const descRuta = rObj.esOriente
+                        ? `Zona Oriente (${rObj.diaOriente === 1 ? 'Día 1 Miércoles: Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón' : 'Día 2 Jueves: Méndez, Patuca, Tayuza, Logroño, Huambi'})`
+                        : rObj.nombre;
+                    const msg = `🗺️ Ruta para ${parsed.fechaEtiqueta || fR} (${rObj.dia}): ${descRuta}. Tiene ${rData ? rData.totalClientes : 0} clientes consolidados, con venta real promedio de $${rData ? rData.ventaRealRutaMonto.toFixed(2) : '0.00'} (${rData ? rData.ventaRealRutaUnidades : 0} u.).`;
                     agregarMensajeVoz('ia', msg);
-                    hablarRespuestaVoz(`Para ${rObj.dia} toca ${rObj.nombre}, con ${rData ? rData.totalClientes : 0} clientes y venta real promedio de ${rData ? rData.ventaRealRutaMonto.toFixed(2) : '0'} dólares.`);
+                    hablarRespuestaVoz(`Para ${rObj.dia} toca ${descRuta}, con ${rData ? rData.totalClientes : 0} clientes.`);
                     return;
                 }
                 if (parsed.intent === 'consulta_carga_sugerida') {
                     const fR = parsed.fecha || formNota.fecha || today;
                     const rObj = obtenerRutaPorFecha(fR);
-                    const rData = hojaDeRutaData.find(r => r.ruta.id === (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id));
+                    const rTargetId = rObj.esOriente ? 'oriente_unificado' : (rObj.id === 'martes_canar' ? 'lunes_alausi' : rObj.id);
+                    const rData = hojaDeRutaData.find(r => r.ruta.id === rTargetId);
                     if (!rData || rData.clientes.length === 0) {
                         const msg = `📅 Para ${parsed.fechaEtiqueta || fR} (${rObj.dia}) todavía no tengo suficiente historial de clientes para sugerirte una carga automática.`;
                         agregarMensajeVoz('ia', msg);
@@ -5422,7 +5653,7 @@ REGLAS CLAVE:
                                     </button>
                                 )}
                                 <span className="px-2.5 py-1 rounded-lg bg-white/10 md:bg-emerald-50 text-[#25D366] md:text-emerald-800 border border-white/15 md:border-emerald-200">
-                                    Hoy: ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} ({resumenTiempoRealAdjunto.totalUnidadesVendidas} u.)
+                                    {resumenTiempoRealAdjunto.etiquetaJornada}: ${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(2)} ({resumenTiempoRealAdjunto.totalUnidadesVendidas} u.)
                                 </span>
                             </div>
                         </div>
@@ -6270,13 +6501,35 @@ REGLAS CLAVE:
                                 <div className="bg-[#075E54] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
-                                            🚚 STOCK INICIAL DE RUTA ({resumenCargaVsVentaDia.fecha})
+                                            {resumenCargaVsVentaDia.esOriente
+                                                ? `🌴 ZONA ORIENTE • 1 SOLA CARGA PARA 2 DÍAS (${resumenCargaVsVentaDia.cicloOriente.miercoles} y ${resumenCargaVsVentaDia.cicloOriente.jueves})`
+                                                : `🚚 STOCK INICIAL DE RUTA (${resumenCargaVsVentaDia.fecha})`}
                                         </span>
                                         <h2 className="text-base sm:text-lg font-black uppercase">
-                                            Carga del Día y Control en Tiempo Real
+                                            {resumenCargaVsVentaDia.esOriente
+                                                ? `Carga y Ventas Oriente — Día ${resumenCargaVsVentaDia.cicloOriente.diaOriente} (${resumenCargaVsVentaDia.cicloOriente.diaOriente === 1 ? 'Miércoles: Plan de Milagro → Limón' : 'Jueves: Méndez → Huambi'})`
+                                                : 'Carga del Día y Control en Tiempo Real'}
                                         </h2>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {resumenCargaVsVentaDia.esOriente && (
+                                            <div className="flex items-center gap-1 bg-white/15 p-1 rounded-xl">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormNota(prev => ({ ...prev, fecha: resumenCargaVsVentaDia.cicloOriente.miercoles }))}
+                                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black ${resumenCargaVsVentaDia.fecha === resumenCargaVsVentaDia.cicloOriente.miercoles ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
+                                                >
+                                                    Mié Día 1
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormNota(prev => ({ ...prev, fecha: resumenCargaVsVentaDia.cicloOriente.jueves }))}
+                                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black ${resumenCargaVsVentaDia.fecha === resumenCargaVsVentaDia.cicloOriente.jueves ? 'bg-[#25D366] text-[#075E54]' : 'text-white hover:bg-white/10'}`}
+                                                >
+                                                    Jue Día 2
+                                                </button>
+                                            </div>
+                                        )}
                                         <input
                                             type="date"
                                             value={formNota.fecha}
@@ -6360,6 +6613,37 @@ REGLAS CLAVE:
                                         </div>
                                     )}
 
+                                    {/* Resumen de Arrastre Oriente (Miércoles Día 1 → Sobrante Jueves Día 2) */}
+                                    {resumenCargaVsVentaDia.esOriente && resumenCargaVsVentaDia.totalCargado > 0 && (
+                                        <div className="p-3.5 rounded-2xl bg-teal-50 border-2 border-teal-400 space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-xs font-black uppercase text-teal-950">
+                                                    🌴 Control Unificado Zona Oriente (2 Días con la Misma Carga)
+                                                </span>
+                                                <span className="px-2.5 py-0.5 rounded-full bg-teal-700 text-white text-[11px] font-black">
+                                                    Venta Oriente Unificada: ${resumenCargaVsVentaDia.valorVendido.toFixed(2)} ({resumenCargaVsVentaDia.totalVendido} u.)
+                                                </span>
+                                            </div>
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                                                <div className="p-2.5 rounded-xl bg-white border border-teal-200">
+                                                    <span className="text-[10px] font-black uppercase text-slate-500 block">1. Salida Miércoles (Día 1)</span>
+                                                    <span className="text-sm font-black text-slate-900">{resumenCargaVsVentaDia.totalSalidaMie} u. • ${resumenCargaVsVentaDia.valorVendidoMie.toFixed(2)}</span>
+                                                </div>
+                                                <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300">
+                                                    <span className="text-[10px] font-black uppercase text-amber-900 block">2. Jueves Arranca con Sobrante Mié</span>
+                                                    <span className="text-sm font-black text-amber-950">{resumenCargaVsVentaDia.totalSobranteParaJueves} u.</span>
+                                                    <span className="text-[10px] font-bold text-amber-800 block">
+                                                        165g: {resumenCargaVsVentaDia.sobranteParaJueves.p1} • 340g: {resumenCargaVsVentaDia.sobranteParaJueves.p2} • 1/2L: {resumenCargaVsVentaDia.sobranteParaJueves.p3}
+                                                    </span>
+                                                </div>
+                                                <div className="p-2.5 rounded-xl bg-white border border-teal-200">
+                                                    <span className="text-[10px] font-black uppercase text-slate-500 block">3. Salida Jueves (Día 2)</span>
+                                                    <span className="text-sm font-black text-slate-900">{resumenCargaVsVentaDia.totalSalidaJue} u. • ${resumenCargaVsVentaDia.valorVendidoJue.toFixed(2)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {/* Formulario de Ingreso / Edición de Carga del Día */}
                                     {(resumenCargaVsVentaDia.cargasDelDia.length === 0 || mostrarFormCarga || editandoCargaId) && (
                                         <div className="p-3.5 rounded-2xl bg-slate-50 border-2 border-dashed border-emerald-400 space-y-3">
@@ -6380,6 +6664,42 @@ REGLAS CLAVE:
                                                         Cancelar
                                                     </button>
                                                 )}
+                                            </div>
+
+                                            {/* Botones Rápidos de Selección de Ruta / Zona Oficial 2027 */}
+                                            <div className="space-y-1.5">
+                                                <span className="text-[10px] font-black uppercase text-slate-500 block">Seleccionar Zona de Ruta (Oriente aplica automáticamente a Miércoles y Jueves):</span>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const mie = obtenerMiercolesOrienteCercano(formNota.fecha || today);
+                                                            setFormNota(prev => ({ ...prev, fecha: mie, ciudad: 'Plan de Milagro' }));
+                                                            setFormCargaDia(prev => ({ ...prev, fecha: mie, ciudad: 'Oriente' }));
+                                                        }}
+                                                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+                                                            normTxt(formCargaDia.ciudad).includes('oriente') || resumenCargaVsVentaDia.esOriente
+                                                                ? 'bg-emerald-700 text-white shadow'
+                                                                : 'bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-50'
+                                                        }`}
+                                                    >
+                                                        🌴 Oriente (Mié + Jue • 2 Días)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormCargaDia(prev => ({ ...prev, ciudad: 'Domingo: La Victoria, Girón, Yunguilla, Santa Isabel, La Unión' }))}
+                                                        className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-black"
+                                                    >
+                                                        ☀️ Domingo (La Victoria → La Unión)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFormCargaDia(prev => ({ ...prev, ciudad: 'Lunes: Cañar, Tambo, Zhud, Suscal, Javín, Chunchi, Alausí' }))}
+                                                        className="px-3 py-1.5 rounded-xl bg-white border border-blue-300 text-blue-900 hover:bg-blue-50 text-xs font-black"
+                                                    >
+                                                        🏔️ Lunes (Cañar → Alausí)
+                                                    </button>
+                                                </div>
                                             </div>
 
                                             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
@@ -6858,7 +7178,7 @@ REGLAS CLAVE:
                                             Hoja de Ruta y Clientes Consolidados
                                         </h2>
                                         <p className="text-xs font-bold text-emerald-100 mt-0.5">
-                                            Lunes consolida Alausí, Chunchi, Cañar y El Tambo • <strong>Martes: Libre</strong> • Coincidencias históricas unificadas.
+                                            <strong>Domingo:</strong> La Victoria → La Unión • <strong>Lunes:</strong> Cañar → Alausí • <strong>Martes:</strong> Libre • <strong>Oriente (Mié+Jue):</strong> Plan de Milagro → Limón (Día 1) y Méndez → Huambi (Día 2).
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
@@ -6883,7 +7203,7 @@ REGLAS CLAVE:
                                         onClick={() => setVistaHojaRuta('rutas')}
                                         className={`px-3 py-1.5 rounded-xl text-xs font-black ${vistaHojaRuta === 'rutas' ? 'bg-[#25D366] text-[#075E54] shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
                                     >
-                                        🗺️ Por Ruta (Lun / Mié / Jue / Dom)
+                                        🗺️ Por Ruta 2027 (Dom / Lun / Oriente)
                                     </button>
                                     <button
                                         type="button"
@@ -7541,10 +7861,14 @@ REGLAS CLAVE:
                     ═══════════════════════════════════════════════════════════════════════════ */}
                     {activeTab === 'caja' && (() => {
                         const datosPeriodo = calculosCajaYUtilidad.porFechas;
-                        const esUnSoloDia = Boolean(fechaUtilidadDesde && fechaUtilidadHasta && fechaUtilidadDesde === fechaUtilidadHasta);
-                        const etiquetaPeriodo = esUnSoloDia
-                            ? `del Día (${fechaUtilidadDesde})`
-                            : `del ${fechaUtilidadDesde || 'Inicio'} al ${fechaUtilidadHasta || today}`;
+                        const cicloDesde = obtenerRangoCicloOriente(fechaUtilidadDesde || today);
+                        const esBloqueOriente = cicloDesde.esOriente && (fechaUtilidadHasta === cicloDesde.jueves || fechaUtilidadHasta === fechaUtilidadDesde);
+                        const esUnSoloDia = Boolean(fechaUtilidadDesde && fechaUtilidadHasta && fechaUtilidadDesde === fechaUtilidadHasta && !esBloqueOriente);
+                        const etiquetaPeriodo = esBloqueOriente
+                            ? `de Zona Oriente (Mié ${cicloDesde.miercoles} + Jue ${cicloDesde.jueves})`
+                            : (esUnSoloDia
+                                ? `del Día (${fechaUtilidadDesde})`
+                                : `del ${fechaUtilidadDesde || 'Inicio'} al ${fechaUtilidadHasta || today}`);
                         return (
                         <div className="max-w-5xl mx-auto space-y-5 fade-in">
                             <div className="bg-white rounded-3xl border-2 border-emerald-600/40 shadow-xl overflow-hidden">
@@ -7552,7 +7876,7 @@ REGLAS CLAVE:
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
                                             <span className="text-[11px] font-black uppercase text-[#25D366] block">
-                                                {esUnSoloDia ? '📊 LIQUIDACIÓN DEL DÍA' : '📅 CONSULTA POR RANGO DE FECHAS'}
+                                                {esBloqueOriente ? '🌴 LIQUIDACIÓN UNIFICADA ZONA ORIENTE (MIÉRCOLES + JUEVES)' : (esUnSoloDia ? '📊 LIQUIDACIÓN DEL DÍA' : '📅 CONSULTA POR RANGO DE FECHAS')}
                                             </span>
                                             <h2 className="text-lg sm:text-2xl font-black leading-snug">
                                                 Venta, Gastos, Devoluciones y Utilidad Real {etiquetaPeriodo}
@@ -7564,17 +7888,33 @@ REGLAS CLAVE:
                                             <button
                                                 type="button"
                                                 onClick={() => {
-                                                    setFechaUtilidadDesde(today);
-                                                    setFechaUtilidadHasta(today);
+                                                    const cHoy = obtenerRangoCicloOriente(today);
+                                                    setFechaUtilidadDesde(cHoy.esOriente ? cHoy.miercoles : today);
+                                                    setFechaUtilidadHasta(cHoy.esOriente ? cHoy.jueves : today);
                                                     setFechaCajaDia(today);
                                                 }}
                                                 className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase transition-all ${
-                                                    fechaUtilidadDesde === today && fechaUtilidadHasta === today
+                                                    fechaUtilidadDesde === (obtenerRangoCicloOriente(today).esOriente ? obtenerRangoCicloOriente(today).miercoles : today)
                                                         ? 'bg-[#25D366] text-[#075E54] shadow'
                                                         : 'bg-white/15 hover:bg-white/25 text-white'
                                                 }`}
                                             >
                                                 Hoy
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const mie = obtenerMiercolesOrienteCercano(fechaUtilidadDesde || today);
+                                                    const cOri = obtenerRangoCicloOriente(mie);
+                                                    setFechaUtilidadDesde(cOri.miercoles);
+                                                    setFechaUtilidadHasta(cOri.jueves);
+                                                    setFechaCajaDia(cOri.miercoles);
+                                                }}
+                                                className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase transition-all ${
+                                                    esBloqueOriente ? 'bg-[#25D366] text-[#075E54] shadow' : 'bg-emerald-500/30 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-300/40'
+                                                }`}
+                                            >
+                                                🌴 Oriente (Mié+Jue)
                                             </button>
                                             <button
                                                 type="button"
