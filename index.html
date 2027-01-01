@@ -154,6 +154,47 @@
         return null;
     };
 
+    // Función auxiliar para valorar cualquier devolución estrictamente al COSTO DE COMPRA ($0.31 / $0.70 / $0.89)
+    const obtenerCostoDevolucion = (d) => {
+        if (!d) return 0;
+        if (Array.isArray(d.items) && d.items.length > 0) {
+            let sumaCosto = 0;
+            d.items.forEach(it => {
+                const pid = normalizarIdProducto(it);
+                const prodBase = PRODUCTOS_POLACA.find(p => p.id === pid);
+                const q = parseInt(it.q) || 0;
+                const c = prodBase ? prodBase.costo : (parseFloat(it.costo) || 0);
+                if (q > 0) sumaCosto += (q * c);
+            });
+            return parseFloat(sumaCosto.toFixed(2));
+        }
+        if (d.perdidaCosto !== undefined && !isNaN(parseFloat(d.perdidaCosto))) {
+            return parseFloat(parseFloat(d.perdidaCosto).toFixed(2));
+        }
+        return parseFloat((parseFloat(d.perdidaTotal) || 0).toFixed(2));
+    };
+
+    // Función auxiliar para extraer las unidades de los 3 productos de cualquier factura registrada
+    const extraerUnidadesDeFactura = (doc) => {
+        const unids = { p1: 0, p2: 0, p3: 0 };
+        if (!doc) return unids;
+        (doc.items || []).forEach(it => {
+            const pid = normalizarIdProducto(it);
+            if (!pid) return;
+            const qTotal = parseInt(it.q) || 0;
+            if (qTotal > 0) unids[pid] += qTotal;
+        });
+        const sumaUnids = unids.p1 + unids.p2 + unids.p3;
+        const montoDoc = parseFloat(doc.monto) || 0;
+        if (sumaUnids === 0 && montoDoc > 0) {
+            const factor = montoDoc / 2460;
+            unids.p1 = Math.round(4080 * factor);
+            unids.p2 = Math.round(1740 * factor);
+            unids.p3 = Math.round(63 * factor);
+        }
+        return unids;
+    };
+
     // ── RUTAS OFICIALES 2027: DOMINGO, LUNES, MARTES LIBRE Y ZONA ORIENTE (MIÉRCOLES + JUEVES = 2 DÍAS CON 1 SOLA CARGA Y LIQUIDACIÓN) ──
     const FECHA_INICIO_HOJA_RUTA = '2026-12-07';
     const RUTA_ORIENTE_UNIFICADA = {
@@ -2509,49 +2550,6 @@ MODO SIN LÍMITES:
                 }
             }
             mostrarAviso("✓ Nota de venta eliminada");
-        };
-
-        // Función auxiliar para valorar cualquier devolución estrictamente al COSTO DE COMPRA ($0.31 / $0.70 / $0.89)
-        const obtenerCostoDevolucion = (d) => {
-            if (!d) return 0;
-            if (Array.isArray(d.items) && d.items.length > 0) {
-                let sumaCosto = 0;
-                d.items.forEach(it => {
-                    const pid = normalizarIdProducto(it);
-                    const prodBase = PRODUCTOS_POLACA.find(p => p.id === pid);
-                    const q = parseInt(it.q) || 0;
-                    const c = prodBase ? prodBase.costo : (parseFloat(it.costo) || 0);
-                    if (q > 0) sumaCosto += (q * c);
-                });
-                return parseFloat(sumaCosto.toFixed(2));
-            }
-            if (d.perdidaCosto !== undefined && !isNaN(parseFloat(d.perdidaCosto))) {
-                return parseFloat(parseFloat(d.perdidaCosto).toFixed(2));
-            }
-            return parseFloat((parseFloat(d.perdidaTotal) || 0).toFixed(2));
-        };
-
-        // Función auxiliar para extraer las unidades de los 3 productos de cualquier factura registrada
-        const extraerUnidadesDeFactura = (doc) => {
-            const unids = { p1: 0, p2: 0, p3: 0 };
-            if (!doc) return unids;
-            (doc.items || []).forEach(it => {
-                const pid = normalizarIdProducto(it);
-                if (!pid) return;
-                const qTotal = parseInt(it.q) || 0;
-                if (qTotal > 0) unids[pid] += qTotal;
-            });
-            const sumaUnids = unids.p1 + unids.p2 + unids.p3;
-            const montoDoc = parseFloat(doc.monto) || 0;
-            // Si una factura histórica fue guardada solo con el monto en dólares y sin detalle de cantidades,
-            // se infiere proporcionalmente a la factura estándar (4080 Vaso 165g, 1740 Vaso 340g, 63 Botella 1/2L = $2460 ref)
-            if (sumaUnids === 0 && montoDoc > 0) {
-                const factor = montoDoc / 2460;
-                unids.p1 = Math.round(4080 * factor);
-                unids.p2 = Math.round(1740 * factor);
-                unids.p3 = Math.round(63 * factor);
-            }
-            return unids;
         };
 
         // ── LIQUIDACIÓN AUTOMÁTICA Y CUADRE AL 100% DE TODAS LAS FACTURAS INGRESADAS HASTA HOY ──
