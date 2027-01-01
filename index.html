@@ -2824,15 +2824,49 @@ MODO SIN LÍMITES:
             };
         }, [ventasNotas2027, formNota.fecha, today]);
 
-        // ── HOJA DE RUTA GENERAL ÚNICA (CON RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL) ──
-        const [filtroHojaRuta, setFiltroHojaRuta] = useState('todas');
+        // ── HOJA DE RUTA LIMPIA POR DÍA (SIN MEZCLAR RUTAS + PEDIDO TOTAL SUGERIDO EDITABLE) ──
+        const [filtroHojaRuta, setFiltroHojaRuta] = useState('domingo_yunguilla');
         const [busquedaHojaRuta, setBusquedaHojaRuta] = useState('');
         const [editandoRutero, setEditandoRutero] = useState(null); // { rutaId, clienteId, nombre, telefono, datos }
         const [agregandoEnRuta, setAgregandoEnRuta] = useState(null); // rutaId
         const [nuevoClienteRutero, setNuevoClienteRutero] = useState({ nombre: '', telefono: '', datos: '', posicion: '' });
-
         const [editandoPosicion, setEditandoPosicion] = useState(null); // { rutaId, clienteId, valor }
         const [ultimaActRuta, setUltimaActRuta] = useState('');
+        const [clienteAccionAbierto, setClienteAccionAbierto] = useState(null); // muestra ↑↓ ✏️ ✕ solo al tocar
+        const [pedidosTotalManual, setPedidosTotalManual] = useState(() => {
+            try {
+                const s = localStorage.getItem('austropolaca_pedido_total_manual_v1');
+                if (s) return JSON.parse(s);
+            } catch(e) {}
+            return {};
+        });
+        const syncRutaTimerRef = useRef(null);
+
+        const actualizarSugeridoTotalManual = (rutaId, prodKey, valStr) => {
+            setPedidosTotalManual(prev => {
+                const actual = prev[rutaId] || {};
+                const nextRuta = { ...actual };
+                if (valStr === '' || valStr === null) {
+                    delete nextRuta[prodKey];
+                } else {
+                    nextRuta[prodKey] = Math.max(0, parseInt(valStr) || 0);
+                }
+                const next = { ...prev };
+                if (Object.keys(nextRuta).length === 0) delete next[rutaId];
+                else next[rutaId] = nextRuta;
+                try { localStorage.setItem('austropolaca_pedido_total_manual_v1', JSON.stringify(next)); } catch(e) {}
+                return next;
+            });
+        };
+
+        const limpiarSugeridoTotalManual = (rutaId) => {
+            setPedidosTotalManual(prev => {
+                const next = { ...prev };
+                delete next[rutaId];
+                try { localStorage.setItem('austropolaca_pedido_total_manual_v1', JSON.stringify(next)); } catch(e) {}
+                return next;
+            });
+        };
 
         const guardarRuteroRuta = async (rutaId, nuevaLista, excluidosOpc = null) => {
             const listaExcl = Array.isArray(excluidosOpc) ? excluidosOpc : (ruterosExcluidos[rutaId] || []);
@@ -3308,7 +3342,8 @@ MODO SIN LÍMITES:
                 nombre: c.nombre,
                 telefono: c.telefono || '',
                 datos: c.datos || '',
-                aliases: c.aliases || [c.nombre]
+                aliases: c.aliases || [c.nombre],
+                ...(c.sugeridoManual ? { sugeridoManual: c.sugeridoManual } : {})
             }));
             await guardarRuteroRuta(rutaId, ordenados);
             mostrarAviso(`✓ Ruta ${rutaObj.ruta.dia} ordenada cronológicamente por hora de visita (${conHora.length} paradas con hora)`);
@@ -3447,7 +3482,8 @@ MODO SIN LÍMITES:
                     nombre: c.nombre,
                     telefono: c.telefono || '',
                     datos: c.datos || '',
-                    aliases: [...new Set([c.nombre, ...(c.aliases || [])].filter(Boolean))]
+                    aliases: [...new Set([c.nombre, ...(c.aliases || [])].filter(Boolean))],
+                    ...(c.sugeridoManual ? { sugeridoManual: c.sugeridoManual } : {})
                 }));
                 totalGuardados += limpia.length;
                 await guardarRuteroRuta(r.ruta.id, limpia);
@@ -3548,6 +3584,68 @@ MODO SIN LÍMITES:
             await guardarRuteroRuta(rutaId, lista, [...exclSet]);
             mostrarAviso(`✓ Cliente quitado permanentemente de la Hoja de Ruta: ${cliente.nombre}`);
         };
+
+        const actualizarSugeridoCliente = (rutaId, clienteId, prodKey, valorStr) => {
+            const listaBaseActual = obtenerListaEditableRuta(rutaId);
+            const nuevaLista = listaBaseActual.map(c => {
+                if (c.id !== clienteId) return c;
+                const sug = { ...(c.sugeridoManual || {}) };
+                if (valorStr === '' || valorStr === null) {
+                    delete sug[prodKey];
+                } else {
+                    sug[prodKey] = Math.max(0, parseInt(valorStr) || 0);
+                }
+                const copia = { ...c };
+                if (Object.keys(sug).length === 0) delete copia.sugeridoManual;
+                else copia.sugeridoManual = sug;
+                return copia;
+            });
+            setRuterosFijos(prev => {
+                const next = { ...prev, [rutaId]: nuevaLista };
+                try { localStorage.setItem('austropolaca_ruteros_v1', JSON.stringify(next)); } catch(e) {}
+                return next;
+            });
+            setUltimaActRuta(new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+            if (syncRutaTimerRef.current) clearTimeout(syncRutaTimerRef.current);
+            syncRutaTimerRef.current = setTimeout(() => {
+                guardarRuteroRuta(rutaId, nuevaLista);
+            }, 600);
+        };
+
+        const copiarPedidoRuta = async (rutaDia, p1, p2, p3) => {
+            const totalU = p1 + p2 + p3;
+            const costo = ((p1 * 0.31) + (p2 * 0.70) + (p3 * 0.89)).toFixed(2);
+            const texto = [
+                `PEDIDO AVENA POLACA — ${rutaDia.toUpperCase()}`,
+                `• Vaso 165g: ${p1} u.`,
+                `• Vaso 340g: ${p2} u.`,
+                `• Botella 1/2L: ${p3} u.`,
+                `Total: ${totalU} u. | Costo aprox.: $${costo}`
+            ].join('\n');
+            try {
+                await navigator.clipboard.writeText(texto);
+                mostrarAviso(`✓ Pedido de ${rutaDia} copiado (${totalU} u.)`);
+            } catch(e) {
+                prompt('Copia tu pedido:', texto);
+            }
+        };
+
+        const cargarPedidoEnCargaDia = (rutaObj, p1, p2, p3) => {
+            const esOriente = rutaObj.ruta.id === 'oriente_unificado';
+            setFormCargaDia({
+                fecha: formNota.fecha || today,
+                ciudad: esOriente ? 'Oriente' : rutaObj.ruta.nombre,
+                p1: String(p1),
+                p2: String(p2),
+                p3: String(p3)
+            });
+            setEditandoCargaId(null);
+            setMostrarFormCarga(true);
+            setActiveTab('cargaDia');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            mostrarAviso(`✓ Pedido de ${rutaObj.ruta.dia} cargado en Carga del Día (${p1 + p2 + p3} u.)`);
+        };
+
 
         // ═══════════════════════════════════════════════════════════════════════════
         // CARGA DEL DÍA: FECHA, CIUDAD Y CUÁNTAS UNIDADES CARGO DE CADA ÍTEM AL INICIAR RUTA
@@ -7703,592 +7801,429 @@ MODO SIN LÍMITES:
                     {/* ═══════════════════════════════════════════════════════════════════════════
                         PESTAÑA 5: HOJA DE RUTA GENERAL ÚNICA (RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL)
                     ═══════════════════════════════════════════════════════════════════════════ */}
-                    {activeTab === 'hojaRuta' && (
-                        <div className="max-w-5xl mx-auto space-y-3 fade-in">
-                            {/* Cabecera compacta Blanco y Rojo */}
-                            <div className="bg-red-700 text-white rounded-3xl p-4 shadow-lg space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-red-100 block">
-                                            🗺️ HOJA DE RUTA 2027 • VENTA IDEAL ANTI-CADUCADOS
-                                        </span>
-                                        <h2 className="text-lg sm:text-xl font-black uppercase leading-tight">
-                                            Hoja de Ruta
-                                        </h2>
-                                        <p className="text-[11px] font-bold text-red-100 mt-0.5">
-                                            Dom: Victoria → Unión • Lun: Cañar → Alausí • Mar: Libre • Oriente (Mié+Jue): Milagro → Huambi
-                                        </p>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        {ultimaActRuta && (
-                                            <span className="px-2.5 py-1 rounded-xl bg-white/15 text-white font-bold text-[10px]">
-                                                ✓ Guardado {ultimaActRuta}
+                    {activeTab === 'hojaRuta' && (() => {
+                        const rutaIdActiva = hojaDeRutaData.some(x => x.ruta.id === filtroHojaRuta) ? filtroHojaRuta : 'domingo_yunguilla';
+                        const r = hojaDeRutaData.find(x => x.ruta.id === rutaIdActiva) || hojaDeRutaData[0];
+                        if (!r) return null;
+
+                        // Obtener sugerido por cliente (manual si fue editado, si no el ideal automático del historial)
+                        const sugCliente = (c) => ({
+                            p1: (c.sugeridoManual && c.sugeridoManual.p1 !== undefined) ? c.sugeridoManual.p1 : (c.ventaIdealProd?.p1 || 0),
+                            p2: (c.sugeridoManual && c.sugeridoManual.p2 !== undefined) ? c.sugeridoManual.p2 : (c.ventaIdealProd?.p2 || 0),
+                            p3: (c.sugeridoManual && c.sugeridoManual.p3 !== undefined) ? c.sugeridoManual.p3 : (c.ventaIdealProd?.p3 || 0),
+                            esManual: !!(c.sugeridoManual && Object.keys(c.sugeridoManual).length > 0)
+                        });
+
+                        // Suma automática de todos los clientes de ESTA ruta (siempre lista completa, nunca afectada por búsqueda)
+                        const sumAuto = (r.clientesCompletos || []).reduce((acc, c) => {
+                            const s = sugCliente(c);
+                            acc.p1 += s.p1;
+                            acc.p2 += s.p2;
+                            acc.p3 += s.p3;
+                            return acc;
+                        }, { p1: 0, p2: 0, p3: 0 });
+
+                        const overrideTotal = pedidosTotalManual[r.ruta.id] || {};
+                        const tieneOverrideTotal = overrideTotal.p1 !== undefined || overrideTotal.p2 !== undefined || overrideTotal.p3 !== undefined;
+                        const totalP1 = overrideTotal.p1 !== undefined ? overrideTotal.p1 : sumAuto.p1;
+                        const totalP2 = overrideTotal.p2 !== undefined ? overrideTotal.p2 : sumAuto.p2;
+                        const totalP3 = overrideTotal.p3 !== undefined ? overrideTotal.p3 : sumAuto.p3;
+                        const totalUnids = totalP1 + totalP2 + totalP3;
+                        const totalCosto = (totalP1 * 0.31) + (totalP2 * 0.70) + (totalP3 * 0.89);
+                        const totalVenta = (totalP1 * 0.42) + (totalP2 * 0.84) + (totalP3 * 1.04);
+
+                        const nombreCortoRuta = (rItem) => {
+                            if (rItem.ruta.id === 'domingo_yunguilla') return 'Domingo';
+                            if (rItem.ruta.id === 'lunes_alausi') return 'Lunes';
+                            return 'Oriente';
+                        };
+
+                        return (
+                            <div className="max-w-3xl mx-auto space-y-3 fade-in pb-6">
+                                {/* 1. SELECTOR DE DÍA / RUTA (ESTRICTO: 1 RUTA A LA VEZ, SIN MEZCLAR) */}
+                                <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
+                                    {hojaDeRutaData.map(rItem => {
+                                        const activo = rItem.ruta.id === r.ruta.id;
+                                        return (
+                                            <button
+                                                key={rItem.ruta.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setFiltroHojaRuta(rItem.ruta.id);
+                                                    setBusquedaHojaRuta('');
+                                                    setClienteAccionAbierto(null);
+                                                    setEditandoRutero(null);
+                                                    setAgregandoEnRuta(null);
+                                                }}
+                                                className={`py-2 px-2 rounded-xl text-xs font-black transition-all ${
+                                                    activo
+                                                        ? 'bg-red-700 text-white shadow-sm'
+                                                        : 'text-slate-600 hover:bg-red-50 hover:text-red-700'
+                                                }`}
+                                            >
+                                                {nombreCortoRuta(rItem)}
+                                                <span className={`ml-1 text-[10px] ${activo ? 'text-red-100' : 'text-slate-400'}`}>
+                                                    ({rItem.totalClientes})
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* 2. PEDIDO TOTAL SUGERIDO (EDITABLE + ACCIONES DIRECTAS) */}
+                                <div className="bg-white rounded-2xl border border-red-200 shadow-xs p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div>
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-red-700 block">
+                                                Pedido Total Sugerido
                                             </span>
-                                        )}
-                                        <span className="px-3 py-1.5 rounded-xl bg-white/20 text-white font-black text-xs">
-                                            {listadoUnicoClientes.length} clientes
+                                            <span className="text-sm font-black text-slate-900">
+                                                {nombreCortoRuta(r)}
+                                                <span className="text-xs font-bold text-slate-400 ml-1.5">
+                                                    • {totalUnids} u. • ${totalCosto.toFixed(2)} costo
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            {tieneOverrideTotal && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => limpiarSugeridoTotalManual(r.ruta.id)}
+                                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black"
+                                                    title="Volver a la suma automática de los clientes"
+                                                >
+                                                    ↺ Auto
+                                                </button>
+                                            )}
+                                            {ultimaActRuta && (
+                                                <span className="text-[10px] font-bold text-slate-400 hidden sm:inline">
+                                                    ✓ {ultimaActRuta}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {[
+                                            { key: 'p1', label: '165g', val: totalP1, auto: sumAuto.p1, costo: 0.31 },
+                                            { key: 'p2', label: '340g', val: totalP2, auto: sumAuto.p2, costo: 0.70 },
+                                            { key: 'p3', label: '1/2L', val: totalP3, auto: sumAuto.p3, costo: 0.89 }
+                                        ].map(prod => (
+                                            <div key={prod.key} className="bg-red-50/60 border border-red-100 rounded-xl p-2 text-center">
+                                                <span className="block text-[10px] font-black uppercase text-red-700">{prod.label}</span>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    value={prod.val}
+                                                    onChange={(e) => actualizarSugeridoTotalManual(r.ruta.id, prod.key, e.target.value)}
+                                                    className="w-full mt-0.5 text-center text-lg font-black text-slate-900 bg-white border border-red-200 rounded-lg py-1 outline-none focus:border-red-600"
+                                                />
+                                                {overrideTotal[prod.key] !== undefined && overrideTotal[prod.key] !== prod.auto && (
+                                                    <span className="block text-[9px] font-bold text-slate-400 mt-0.5">auto: {prod.auto}</span>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                                        <span className="text-[11px] font-bold text-slate-500">
+                                            Venta est.: <strong className="text-slate-900">${totalVenta.toFixed(2)}</strong>
                                         </span>
-                                        <button
-                                            type="button"
-                                            onClick={consolidarTodosLosClientesEnRutero}
-                                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-red-700 font-black text-xs shadow-sm active:scale-95"
-                                            title="Guardar en firme todos los clientes históricos consolidados"
-                                        >
-                                            🔄 Consolidar
-                                        </button>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => copiarPedidoRuta(nombreCortoRuta(r), totalP1, totalP2, totalP3)}
+                                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-red-700 border border-red-200 font-black text-xs active:scale-95"
+                                            >
+                                                Copiar Pedido
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => cargarPedidoEnCargaDia(r, totalP1, totalP2, totalP3)}
+                                                className="px-3 py-1.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black text-xs shadow-xs active:scale-95"
+                                            >
+                                                Cargar Ruta
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 
-                                {/* Selector de Vista + Buscador Instantáneo */}
-                                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center justify-between">
-                                    <div className="flex flex-wrap gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setVistaHojaRuta('rutas')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${vistaHojaRuta === 'rutas' ? 'bg-white text-red-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
-                                        >
-                                            🗺️ Por Ruta
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setVistaHojaRuta('unico')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${vistaHojaRuta === 'unico' ? 'bg-white text-red-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
-                                        >
-                                            📋 Todos ({listadoUnicoClientes.length})
-                                        </button>
-                                    </div>
-                                    <div className="relative flex-1 sm:max-w-xs">
+                                {/* 3. BARRA MINIMALISTA: BUSCAR + ORDENAR POR HORA + AGREGAR */}
+                                <div className="flex items-center gap-1.5">
+                                    <div className="relative flex-1">
                                         <input
                                             type="text"
-                                            placeholder="🔍 Buscar cliente, ciudad o teléfono..."
+                                            placeholder={`Buscar en ${nombreCortoRuta(r)}...`}
                                             value={busquedaHojaRuta}
                                             onChange={(e) => setBusquedaHojaRuta(e.target.value)}
-                                            className="w-full pl-3 pr-8 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs outline-none shadow-inner"
+                                            className="w-full pl-3 pr-7 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-900 outline-none focus:border-red-500"
                                         />
                                         {busquedaHojaRuta && (
                                             <button
                                                 type="button"
                                                 onClick={() => setBusquedaHojaRuta('')}
-                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-700 font-black text-xs px-1"
-                                                title="Limpiar búsqueda"
+                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-700 text-xs font-black"
                                             >
                                                 ✕
                                             </button>
                                         )}
                                     </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => ordenarRutaPorHoraVisita(r.ruta.id)}
+                                        className="px-2.5 py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 text-slate-700 text-xs font-black shrink-0"
+                                        title="Ordenar por hora"
+                                    >
+                                        🕒
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setAgregandoEnRuta(agregandoEnRuta === r.ruta.id ? null : r.ruta.id);
+                                            setNuevoClienteRutero({ nombre: '', telefono: '', datos: '', posicion: '' });
+                                        }}
+                                        className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black shrink-0"
+                                    >
+                                        + Cliente
+                                    </button>
                                 </div>
 
-                                {vistaHojaRuta === 'rutas' && (
-                                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setFiltroHojaRuta('todas')}
-                                            className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all ${filtroHojaRuta === 'todas' ? 'bg-white text-red-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
-                                        >
-                                            Todas
-                                        </button>
-                                        {hojaDeRutaData.map(r => (
+                                {/* FORMULARIO MÍNIMO PARA AGREGAR CLIENTE */}
+                                {agregandoEnRuta === r.ruta.id && (
+                                    <div className="bg-white rounded-2xl border-2 border-red-300 p-3 space-y-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                            <input
+                                                type="text"
+                                                autoFocus
+                                                placeholder="Nombre *"
+                                                value={nuevoClienteRutero.nombre}
+                                                onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, nombre: e.target.value }))}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); if (e.key === 'Escape') setAgregandoEnRuta(null); }}
+                                                className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-red-600"
+                                            />
+                                            <input
+                                                type="text"
+                                                placeholder="Ciudad / Sector"
+                                                value={nuevoClienteRutero.datos}
+                                                onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, datos: e.target.value }))}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); }}
+                                                className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-red-600"
+                                            />
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                placeholder="#"
+                                                value={nuevoClienteRutero.posicion}
+                                                onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, posicion: e.target.value }))}
+                                                onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); }}
+                                                className="sm:col-span-2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-black text-center outline-none focus:border-red-600"
+                                            />
+                                        </div>
+                                        <div className="flex justify-end gap-1.5">
                                             <button
-                                                key={r.ruta.id}
                                                 type="button"
-                                                onClick={() => setFiltroHojaRuta(r.ruta.id)}
-                                                className={`px-3 py-1 rounded-lg text-[11px] font-black transition-all ${filtroHojaRuta === r.ruta.id ? 'bg-white text-red-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}
+                                                onClick={() => setAgregandoEnRuta(null)}
+                                                className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-100"
                                             >
-                                                {r.ruta.dia} ({r.clientes.length}{busquedaHojaRuta ? `/${r.totalClientes}` : ''})
+                                                Cancelar
                                             </button>
-                                        ))}
-                                        <span className="px-2.5 py-1 rounded-lg bg-white/10 text-red-100 text-[11px] font-bold">
-                                            Martes: Libre
-                                        </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => agregarClienteARutero(r.ruta.id)}
+                                                className="px-4 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-black"
+                                            >
+                                                Guardar
+                                            </button>
+                                        </div>
                                     </div>
                                 )}
-                            </div>
 
-                            {/* Agrupador Inteligente de Nombres Similares por Ciudad */}
-                            {duplicadosSimilaresPorCiudad.length > 0 && (
-                                <div className="bg-red-50 border-2 border-red-300 rounded-3xl p-3.5 shadow-sm space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div>
-                                            <span className="text-[10px] font-black uppercase text-red-700 block">
-                                                🧹 CLIENTES SIMILARES DETECTADOS ({duplicadosSimilaresPorCiudad.length})
-                                            </span>
-                                            <p className="text-xs font-bold text-slate-800">
-                                                Toca el nombre oficial que deseas conservar (el historial se unifica automáticamente):
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        {duplicadosSimilaresPorCiudad.map((par, idxP) => (
-                                            <div key={par.a.id + '_' + par.b.id + '_' + idxP} className="p-2 rounded-2xl bg-white border border-red-200 flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-[10px] font-black text-red-700 uppercase">{par.rutaDia}</span>
-                                                <div className="flex flex-wrap items-center gap-1.5 flex-1 justify-end">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => unificarParClientesEnRuta(par.rutaId, par.a, par.b)}
-                                                        className="px-3 py-1 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs"
-                                                    >
-                                                        ✓ {par.a.nombre}
-                                                    </button>
-                                                    <span className="text-[11px] font-black text-slate-400">o</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => unificarParClientesEnRuta(par.rutaId, par.b, par.a)}
-                                                        className="px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-black text-xs"
-                                                    >
-                                                        ✓ {par.b.nombre}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* VISTA UN SOLO LISTADO CONSOLIDADO */}
-                            {vistaHojaRuta === 'unico' && (
-                                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                                    <div className="p-3 bg-red-50 border-b border-red-100 flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-xs font-black uppercase text-red-800">
-                                            📋 Todos los Clientes ({listadoUnicoClientes.length})
-                                        </span>
-                                        <span className="text-[11px] font-bold text-slate-500">
-                                            Toca ⚡ Vender para abrir la Nota de Venta al instante
-                                        </span>
-                                    </div>
-                                    <div className="divide-y divide-slate-100">
-                                        {listadoUnicoClientes.map((c, idxU) => (
-                                            <div key={c.id + '_' + idxU} className="p-2.5 sm:p-3 hover:bg-red-50/40 transition-colors space-y-1.5">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                        <span className="px-2 py-0.5 rounded-lg bg-red-700 text-white text-xs font-black shrink-0">#{idxU + 1}</span>
-                                                        <div className="min-w-0">
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                <span className="text-sm font-black text-slate-900 truncate">{c.nombre}</span>
-                                                                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-black uppercase">{c.rutaDia}</span>
-                                                                {c.horaPromedioVisita && <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-black">🕒 {c.horaPromedioVisita}</span>}
-                                                            </div>
-                                                            {c.datos && <span className="text-[11px] font-bold text-slate-500 block truncate">📍 {c.datos}</span>}
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setClienteHistorialAbierto(prev => prev === c.id ? null : c.id)}
-                                                            className={`px-2 py-1.5 rounded-lg font-black text-xs ${clienteHistorialAbierto === c.id ? 'bg-slate-800 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`}
-                                                            title="Ver historial"
-                                                        >
-                                                            📋 {c.historialVisitas.length}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setEditandoVentaId(null);
-                                                                setFormNota(prev => ({
-                                                                    ...prev,
-                                                                    cliente: c.nombre,
-                                                                    ruteroClienteId: c.id,
-                                                                    ciudad: c.rutaNombre
-                                                                }));
-                                                                setActiveTab('notaVenta');
-                                                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                            }}
-                                                            className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase shadow-sm active:scale-95"
-                                                        >
-                                                            ⚡ Vender
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                {c.semanasConCompra > 0 && (
-                                                    <div className="flex flex-wrap items-center gap-1.5 pl-9">
-                                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-black">
-                                                            Prom: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u.)
-                                                        </span>
-                                                        {c.mediaSemanalDevUnidades > 0 && (
-                                                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${c.porcentajeDevolucion >= 10 ? 'bg-red-100 text-red-800' : 'bg-amber-50 text-amber-800'}`}>
-                                                                ↩️ {c.mediaSemanalDevUnidades} u. ({c.porcentajeDevolucion}%)
-                                                            </span>
-                                                        )}
-                                                        <span className="px-2 py-0.5 rounded-md bg-red-700 text-white text-[10px] font-black">
-                                                            🎯 Ideal: {c.ventaIdealProd.p1}/{c.ventaIdealProd.p2}/{c.ventaIdealProd.p3} (~${c.ventaIdealMonto.toFixed(2)})
-                                                        </span>
-                                                    </div>
-                                                )}
-                                                {clienteHistorialAbierto === c.id && c.historialVisitas.length > 0 && (
-                                                    <div className="ml-9 p-2 rounded-xl bg-slate-50 border border-slate-200 max-h-44 overflow-y-auto custom-scrollbar divide-y divide-slate-200 text-[11px]">
-                                                        {c.historialVisitas.slice(0, 15).map(vis => (
-                                                            <div key={vis.id} className="py-1 flex flex-wrap justify-between gap-2">
-                                                                <span className="font-black text-slate-700">{vis.fecha} • 🕒 {vis.hora}</span>
-                                                                <span className="font-bold text-slate-800">Venta: {vis.vendidoUnids} u. (${vis.vendidoMonto.toFixed(2)}) {vis.devUnids > 0 ? `• ↩️ Dev: ${vis.devUnids} u.` : ''} • Real: {vis.ventaRealUnids} u.</span>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* VISTA POR RUTA 2027 */}
-                            {vistaHojaRuta === 'rutas' && hojaDeRutaData.filter(r => filtroHojaRuta === 'todas' || r.ruta.id === filtroHojaRuta).map(r => (
-                                <div key={r.ruta.id} className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-                                    {/* Cabecera de cada Ruta */}
-                                    <div className="p-3 sm:p-3.5 bg-red-50 border-b border-red-200 flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <span className="text-sm sm:text-base font-black uppercase text-red-900">{r.ruta.dia}</span>
-                                                <span className="px-2 py-0.5 rounded-full bg-white border border-red-200 text-red-700 text-[10px] font-black uppercase">
-                                                    {r.totalClientes} fijos
-                                                </span>
-                                            </div>
-                                            <span className="block text-[11px] font-bold text-slate-600 mt-0.5">📍 {r.ruta.nombre}</span>
-                                        </div>
-
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <div className="text-right bg-white px-2.5 py-1 rounded-xl border border-red-200">
-                                                <span className="block text-[9px] font-black uppercase text-slate-500">Prom / Real</span>
-                                                <span className="block text-[11px] font-black text-slate-900">
-                                                    ${r.mediaSemanalRutaMonto.toFixed(0)} → <span className="text-red-700">${r.ventaRealRutaMonto.toFixed(0)}</span> ({r.ventaRealRutaUnidades} u.)
-                                                </span>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => ordenarRutaPorHoraVisita(r.ruta.id)}
-                                                className="px-2.5 py-2 rounded-xl bg-white hover:bg-red-50 text-red-800 border border-red-200 font-black text-[11px] uppercase shadow-xs"
-                                                title="Ordenar toda esta ruta según la hora real de visita"
-                                            >
-                                                🕒 Por Hora
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setAgregandoEnRuta(agregandoEnRuta === r.ruta.id ? null : r.ruta.id);
-                                                    setNuevoClienteRutero({ nombre: '', telefono: '', datos: '', posicion: '' });
-                                                }}
-                                                className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase shadow-sm active:scale-95"
-                                            >
-                                                + Cliente
-                                            </button>
+                                {/* 4. LISTA ULTRA LIMPIA: SOLO NOMBRE, CIUDAD, HORA Y SUGERIDO EDITABLE */}
+                                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                                    {/* Encabezado de columnas */}
+                                    <div className="grid grid-cols-[1fr_144px] sm:grid-cols-[1fr_180px] items-center px-3 py-2 bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wide text-slate-500">
+                                        <span>Cliente • Ciudad • Hora</span>
+                                        <div className="grid grid-cols-3 gap-1 text-center text-red-700">
+                                            <span>165g</span>
+                                            <span>340g</span>
+                                            <span>1/2L</span>
                                         </div>
                                     </div>
 
-                                    <div className="p-2.5 sm:p-3 space-y-2.5">
-                                        {/* Formulario rápido para Agregar Cliente Nuevo */}
-                                        {agregandoEnRuta === r.ruta.id && (
-                                            <div className="p-3 rounded-2xl bg-red-50 border-2 border-red-400 space-y-2">
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-xs font-black uppercase text-red-900">
-                                                        ➕ Nuevo Cliente en {r.ruta.dia}
-                                                    </span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setAgregandoEnRuta(null)}
-                                                        className="text-xs font-black text-slate-500 hover:text-red-700"
-                                                    >
-                                                        Cancelar
-                                                    </button>
-                                                </div>
-                                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                                    <input
-                                                        type="text"
-                                                        autoFocus
-                                                        placeholder="Nombre del cliente / tienda *"
-                                                        value={nuevoClienteRutero.nombre}
-                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, nombre: e.target.value }))}
-                                                        onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); if (e.key === 'Escape') setAgregandoEnRuta(null); }}
-                                                        className="sm:col-span-4 px-3 py-2 rounded-xl bg-white border border-red-300 font-black text-xs outline-none focus:border-red-600"
-                                                    />
-                                                    <input
-                                                        type="text"
-                                                        placeholder="Teléfono (opcional)"
-                                                        value={nuevoClienteRutero.telefono}
-                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, telefono: e.target.value }))}
-                                                        onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); }}
-                                                        className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border border-red-300 font-bold text-xs outline-none focus:border-red-600"
-                                                    />
-                                                    <input
-                                                        type="text"
-                                                        placeholder="Sector / Referencia"
-                                                        value={nuevoClienteRutero.datos}
-                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, datos: e.target.value }))}
-                                                        onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); }}
-                                                        className="sm:col-span-3 px-3 py-2 rounded-xl bg-white border border-red-300 font-bold text-xs outline-none focus:border-red-600"
-                                                    />
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        placeholder={`# (1-${r.totalClientes + 1})`}
-                                                        value={nuevoClienteRutero.posicion}
-                                                        onChange={(e) => setNuevoClienteRutero(prev => ({ ...prev, posicion: e.target.value }))}
-                                                        onKeyDown={(e) => { if (e.key === 'Enter') agregarClienteARutero(r.ruta.id); }}
-                                                        className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-red-300 font-black text-xs text-center outline-none focus:border-red-600"
-                                                        title="Posición en la ruta (vacío = al final)"
-                                                    />
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => agregarClienteARutero(r.ruta.id)}
-                                                    className="w-full py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase shadow"
-                                                >
-                                                    ✓ Guardar Cliente en Rutero
-                                                </button>
-                                            </div>
-                                        )}
+                                    {r.clientes.length === 0 ? (
+                                        <div className="py-10 text-center text-xs font-bold text-slate-400">
+                                            {busquedaHojaRuta ? `Sin resultados para "${busquedaHojaRuta}".` : 'No hay clientes en este día.'}
+                                        </div>
+                                    ) : (
+                                        <div className="divide-y divide-slate-100">
+                                            {r.clientes.map(c => {
+                                                const sug = sugCliente(c);
+                                                const estaEditando = editandoRutero && editandoRutero.rutaId === r.ruta.id && editandoRutero.clienteId === c.id;
+                                                const editandoPos = editandoPosicion && editandoPosicion.rutaId === r.ruta.id && editandoPosicion.clienteId === c.id;
+                                                const menuAbierto = clienteAccionAbierto === c.id;
 
-                                        {/* Listado rápido de clientes */}
-                                        {r.clientes.length === 0 ? (
-                                            <div className="text-center py-6 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 font-bold text-xs">
-                                                {busquedaHojaRuta ? `Sin resultados para "${busquedaHojaRuta}" en ${r.ruta.dia}.` : 'Sin clientes en esta ruta todavía. Usa "+ Cliente" para agregar.'}
-                                            </div>
-                                        ) : (
-                                            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 overflow-hidden">
-                                                {r.clientes.map((c) => {
-                                                    const estaEditando = editandoRutero && editandoRutero.rutaId === r.ruta.id && editandoRutero.clienteId === c.id;
-                                                    const editandoPos = editandoPosicion && editandoPosicion.rutaId === r.ruta.id && editandoPosicion.clienteId === c.id;
+                                                if (estaEditando) {
                                                     return (
-                                                        <div key={c.id} className="p-2.5 sm:p-3 bg-white hover:bg-red-50/30 transition-colors">
-                                                            {estaEditando ? (
-                                                                <div className="space-y-2 bg-red-50/80 p-3 rounded-xl border border-red-300">
-                                                                    <div className="flex items-center justify-between">
-                                                                        <span className="text-xs font-black uppercase text-red-900">
-                                                                            ✏️ Editando #{c.ordenVisita} • {r.ruta.dia}
-                                                                        </span>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setEditandoRutero(null)}
-                                                                            className="text-xs font-black text-slate-500 hover:text-red-700"
-                                                                        >
-                                                                            Cancelar
-                                                                        </button>
-                                                                    </div>
-                                                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                                                        <input
-                                                                            type="text"
-                                                                            autoFocus
-                                                                            placeholder="Nombre del cliente *"
-                                                                            value={editandoRutero.nombre}
-                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, nombre: e.target.value }))}
-                                                                            onKeyDown={(e) => { if (e.key === 'Enter') guardarEdicionClienteRutero(); if (e.key === 'Escape') setEditandoRutero(null); }}
-                                                                            className="px-3 py-2 rounded-lg bg-white border border-red-300 font-black text-xs outline-none focus:border-red-600"
-                                                                        />
-                                                                        <input
-                                                                            type="text"
-                                                                            placeholder="Teléfono"
-                                                                            value={editandoRutero.telefono}
-                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, telefono: e.target.value }))}
-                                                                            onKeyDown={(e) => { if (e.key === 'Enter') guardarEdicionClienteRutero(); if (e.key === 'Escape') setEditandoRutero(null); }}
-                                                                            className="px-3 py-2 rounded-lg bg-white border border-red-300 font-bold text-xs outline-none focus:border-red-600"
-                                                                        />
-                                                                        <input
-                                                                            type="text"
-                                                                            placeholder="Sector / Dirección / Referencia"
-                                                                            value={editandoRutero.datos}
-                                                                            onChange={(e) => setEditandoRutero(prev => ({ ...prev, datos: e.target.value }))}
-                                                                            onKeyDown={(e) => { if (e.key === 'Enter') guardarEdicionClienteRutero(); if (e.key === 'Escape') setEditandoRutero(null); }}
-                                                                            className="px-3 py-2 rounded-lg bg-white border border-red-300 font-bold text-xs outline-none focus:border-red-600"
-                                                                        />
-                                                                    </div>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={guardarEdicionClienteRutero}
-                                                                        className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase shadow-sm"
-                                                                    >
-                                                                        ✓ Guardar (Enter)
-                                                                    </button>
-                                                                </div>
-                                                            ) : (
-                                                                <div className="space-y-1.5">
-                                                                    {/* Fila principal: # clickable + Nombre + Botón Vender */}
-                                                                    <div className="flex items-start justify-between gap-2">
-                                                                        <div className="flex items-start gap-2 min-w-0 flex-1">
-                                                                            {editandoPos ? (
-                                                                                <input
-                                                                                    type="number"
-                                                                                    min="1"
-                                                                                    max={r.totalClientes}
-                                                                                    autoFocus
-                                                                                    value={editandoPosicion.valor}
-                                                                                    onChange={(e) => setEditandoPosicion(prev => ({ ...prev, valor: e.target.value }))}
-                                                                                    onBlur={() => moverClienteAPosicion(r.ruta.id, c.id, editandoPosicion.valor)}
-                                                                                    onKeyDown={(e) => {
-                                                                                        if (e.key === 'Enter') moverClienteAPosicion(r.ruta.id, c.id, editandoPosicion.valor);
-                                                                                        if (e.key === 'Escape') setEditandoPosicion(null);
-                                                                                    }}
-                                                                                    className="w-11 px-1 py-0.5 rounded-lg bg-white border-2 border-red-600 text-red-700 text-xs font-black text-center outline-none shrink-0"
-                                                                                    title="Escribe el nuevo número de parada y presiona Enter"
-                                                                                />
-                                                                            ) : (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => setEditandoPosicion({ rutaId: r.ruta.id, clienteId: c.id, valor: String(c.ordenVisita) })}
-                                                                                    className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-black shrink-0 mt-0.5"
-                                                                                    title="Toca para escribir y saltar a otro número de orden"
-                                                                                >
-                                                                                    #{c.ordenVisita}
-                                                                                </button>
-                                                                            )}
-                                                                            <div className="flex-1 min-w-0">
-                                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                                    <span className="text-sm font-black text-slate-900 break-words leading-snug">
-                                                                                        {c.nombre}
-                                                                                    </span>
-                                                                                    {c.horaPromedioVisita && (
-                                                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-black" title="Hora habitual promedio de visita">
-                                                                                            🕒 {c.horaPromedioVisita}
-                                                                                        </span>
-                                                                                    )}
-                                                                                </div>
-                                                                                {(c.datos || c.telefono) && (
-                                                                                    <div className="flex flex-wrap gap-x-2.5 text-[11px] font-bold text-slate-500">
-                                                                                        {c.datos && <span>📍 {c.datos}</span>}
-                                                                                        {c.telefono && <span>📞 {c.telefono}</span>}
-                                                                                    </div>
-                                                                                )}
-                                                                            </div>
-                                                                        </div>
-
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setEditandoVentaId(null);
-                                                                                setFormNota(prev => ({
-                                                                                    ...prev,
-                                                                                    cliente: c.nombre,
-                                                                                    ruteroClienteId: c.id,
-                                                                                    ciudad: r.ruta.nombre
-                                                                                }));
-                                                                                setActiveTab('notaVenta');
-                                                                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                                            }}
-                                                                            className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase shadow-sm active:scale-95 shrink-0"
-                                                                            title="Hacer Nota de Venta a este cliente"
-                                                                        >
-                                                                            ⚡ Vender
-                                                                        </button>
-                                                                    </div>
-
-                                                                    {/* Resumen compacto en 1 línea */}
-                                                                    <div className="flex flex-wrap items-center gap-1 pl-9">
-                                                                        {c.semanasConCompra > 0 ? (
-                                                                            <>
-                                                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-black text-slate-800">
-                                                                                    Prom: ${c.mediaSemanalMonto.toFixed(2)} ({c.mediaSemanalUnidades} u.)
-                                                                                </span>
-                                                                                {c.mediaSemanalDevUnidades > 0 && (
-                                                                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${c.porcentajeDevolucion >= 10 ? 'bg-red-100 text-red-800' : 'bg-amber-50 text-amber-800'}`}>
-                                                                                        ↩️ {c.mediaSemanalDevUnidades} u. ({c.porcentajeDevolucion}%)
-                                                                                    </span>
-                                                                                )}
-                                                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-black text-white ${c.alertaCaducado === 'ALTA' ? 'bg-red-800' : 'bg-red-600'}`}>
-                                                                                    🎯 Ideal: {c.ventaIdealProd.p1}/{c.ventaIdealProd.p2}/{c.ventaIdealProd.p3} (~${c.ventaIdealMonto.toFixed(2)})
-                                                                                </span>
-                                                                            </>
-                                                                        ) : (
-                                                                            <span className="text-[10px] font-bold text-slate-400">
-                                                                                Sin compras registradas aún
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-
-                                                                    {/* Historial y desglose desplegable */}
-                                                                    {clienteHistorialAbierto === c.id && (
-                                                                        <div className="ml-9 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 fade-in">
-                                                                            {c.semanasConCompra > 0 && (
-                                                                                <div className="flex flex-wrap gap-1.5 text-[10px] font-black">
-                                                                                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800">165g real: ~{c.ventaRealProd.p1}</span>
-                                                                                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800">340g real: ~{c.ventaRealProd.p2}</span>
-                                                                                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800">1/2L real: ~{c.ventaRealProd.p3}</span>
-                                                                                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800">Real neto: ${c.ventaRealMonto.toFixed(2)} ({c.ventaRealUnidades} u.)</span>
-                                                                                    <span className="text-slate-500">• {c.semanasConCompra} {c.semanasConCompra === 1 ? 'sem' : 'sems'} • últ. {c.ultimaFecha}</span>
-                                                                                </div>
-                                                                            )}
-                                                                            {c.historialVisitas.length === 0 ? (
-                                                                                <p className="text-[11px] font-bold text-slate-500">Sin visitas registradas aún.</p>
-                                                                            ) : (
-                                                                                <div className="max-h-48 overflow-y-auto custom-scrollbar divide-y divide-slate-200 bg-white rounded-lg border border-slate-200">
-                                                                                    {c.historialVisitas.slice(0, 20).map((vis) => (
-                                                                                        <div key={vis.id} className="px-2 py-1 flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                                                                                            <div className="flex items-center gap-1 font-black text-slate-800">
-                                                                                                <span>{vis.fecha}</span>
-                                                                                                <span className="px-1 rounded bg-slate-100 text-slate-700">🕒 {vis.hora}</span>
-                                                                                                {vis.esSinVenta && <span className="px-1 rounded bg-slate-200 text-slate-700">Sin venta</span>}
-                                                                                                {vis.esSoloDevolucion && <span className="px-1 rounded bg-amber-100 text-amber-900">Solo dev.</span>}
-                                                                                            </div>
-                                                                                            <div className="flex flex-wrap items-center gap-1.5 font-bold">
-                                                                                                <span className="text-slate-700">V: {vis.vendidoUnids} u. (${vis.vendidoMonto.toFixed(2)})</span>
-                                                                                                {vis.devUnids > 0 && <span className="text-red-700">↩️ {vis.devUnids} u.</span>}
-                                                                                                <span className="font-black text-red-800">Real: {vis.ventaRealUnids} u.</span>
-                                                                                            </div>
-                                                                                        </div>
-                                                                                    ))}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    )}
-
-                                                                    {/* Controles rápidos compactos */}
-                                                                    <div className="flex flex-wrap items-center gap-1 pl-9 pt-0.5">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => moverClienteRutero(r.ruta.id, c.id, -1)}
-                                                                            disabled={c.ordenVisita === 1}
-                                                                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 font-black text-xs flex items-center justify-center"
-                                                                            title="Subir 1 puesto"
-                                                                        >
-                                                                            ↑
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => moverClienteRutero(r.ruta.id, c.id, 1)}
-                                                                            disabled={c.ordenVisita === r.totalClientes}
-                                                                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 font-black text-xs flex items-center justify-center"
-                                                                            title="Bajar 1 puesto"
-                                                                        >
-                                                                            ↓
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setClienteHistorialAbierto(prev => prev === c.id ? null : c.id)}
-                                                                            className={`px-2 py-1 rounded-lg font-black text-[11px] ${clienteHistorialAbierto === c.id ? 'bg-slate-800 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}`}
-                                                                            title="Ver historial y desglose por producto"
-                                                                        >
-                                                                            📋 ({c.historialVisitas.length})
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setEditandoRutero({
-                                                                                rutaId: r.ruta.id,
-                                                                                clienteId: c.id,
-                                                                                nombre: c.nombre || '',
-                                                                                telefono: c.telefono || '',
-                                                                                datos: c.datos || ''
-                                                                            })}
-                                                                            className="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 font-black text-[11px]"
-                                                                            title="Editar nombre, teléfono o datos"
-                                                                        >
-                                                                            ✏️ Editar
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => eliminarClienteRutero(r.ruta.id, c)}
-                                                                            className="px-2 py-1 rounded-lg bg-white hover:bg-red-100 text-red-600 border border-red-200 font-black text-[11px]"
-                                                                            title="Quitar cliente permanentemente"
-                                                                        >
-                                                                            ✕
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-                                                            )}
+                                                        <div key={c.id} className="p-3 bg-red-50/50 space-y-2">
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                                <input
+                                                                    type="text"
+                                                                    autoFocus
+                                                                    placeholder="Nombre"
+                                                                    value={editandoRutero.nombre}
+                                                                    onChange={(e) => setEditandoRutero(prev => ({ ...prev, nombre: e.target.value }))}
+                                                                    onKeyDown={(e) => { if (e.key === 'Enter') guardarEdicionClienteRutero(); if (e.key === 'Escape') setEditandoRutero(null); }}
+                                                                    className="px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-xs font-bold outline-none focus:border-red-600"
+                                                                />
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="Ciudad / Sector"
+                                                                    value={editandoRutero.datos}
+                                                                    onChange={(e) => setEditandoRutero(prev => ({ ...prev, datos: e.target.value }))}
+                                                                    onKeyDown={(e) => { if (e.key === 'Enter') guardarEdicionClienteRutero(); if (e.key === 'Escape') setEditandoRutero(null); }}
+                                                                    className="px-2.5 py-1.5 rounded-lg bg-white border border-red-300 text-xs font-bold outline-none focus:border-red-600"
+                                                                />
+                                                            </div>
+                                                            <div className="flex justify-end gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setEditandoRutero(null)}
+                                                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:bg-white"
+                                                                >
+                                                                    Cancelar
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={guardarEdicionClienteRutero}
+                                                                    className="px-3 py-1 rounded-lg bg-red-700 text-white text-[11px] font-black"
+                                                                >
+                                                                    Guardar
+                                                                </button>
+                                                            </div>
                                                         </div>
                                                     );
-                                                })}
-                                            </div>
-                                        )}
-                                    </div>
+                                                }
+
+                                                return (
+                                                    <div key={c.id} className="hover:bg-red-50/20 transition-colors">
+                                                        <div className="grid grid-cols-[1fr_144px] sm:grid-cols-[1fr_180px] items-center gap-2 px-3 py-2">
+                                                            {/* Izquierda: # + Nombre + Ciudad + Hora */}
+                                                            <div className="flex items-start gap-2 min-w-0">
+                                                                {editandoPos ? (
+                                                                    <input
+                                                                        type="number"
+                                                                        min="1"
+                                                                        max={r.totalClientes}
+                                                                        autoFocus
+                                                                        value={editandoPosicion.valor}
+                                                                        onChange={(e) => setEditandoPosicion(prev => ({ ...prev, valor: e.target.value }))}
+                                                                        onBlur={() => moverClienteAPosicion(r.ruta.id, c.id, editandoPosicion.valor)}
+                                                                        onKeyDown={(e) => {
+                                                                            if (e.key === 'Enter') moverClienteAPosicion(r.ruta.id, c.id, editandoPosicion.valor);
+                                                                            if (e.key === 'Escape') setEditandoPosicion(null);
+                                                                        }}
+                                                                        className="w-8 h-6 rounded-md bg-white border border-red-600 text-red-700 text-[10px] font-black text-center outline-none shrink-0 mt-0.5"
+                                                                    />
+                                                                ) : (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setEditandoPosicion({ rutaId: r.ruta.id, clienteId: c.id, valor: String(c.ordenVisita) })}
+                                                                        className="min-w-[24px] h-6 px-1 rounded-md bg-slate-100 hover:bg-red-100 hover:text-red-700 text-slate-600 text-[10px] font-black shrink-0 mt-0.5"
+                                                                        title="Toca para cambiar posición"
+                                                                    >
+                                                                        {c.ordenVisita}
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setClienteAccionAbierto(prev => prev === c.id ? null : c.id)}
+                                                                    className="text-left min-w-0 flex-1"
+                                                                    title="Toca para mover, editar o eliminar"
+                                                                >
+                                                                    <span className="block text-[13px] font-extrabold text-slate-900 leading-tight truncate">
+                                                                        {c.nombre}
+                                                                    </span>
+                                                                    <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 leading-tight mt-0.5 truncate">
+                                                                        <span>{c.datos || '—'}</span>
+                                                                        {c.horaPromedioVisita && (
+                                                                            <span className="text-red-700 font-bold shrink-0">• {c.horaPromedioVisita}</span>
+                                                                        )}
+                                                                    </span>
+                                                                </button>
+                                                            </div>
+
+                                                            {/* Derecha: 3 campos compactos de sugerido editable */}
+                                                            <div className="grid grid-cols-3 gap-1">
+                                                                {['p1', 'p2', 'p3'].map(pk => (
+                                                                    <input
+                                                                        key={pk}
+                                                                        type="number"
+                                                                        min="0"
+                                                                        value={sug[pk]}
+                                                                        onChange={(e) => actualizarSugeridoCliente(r.ruta.id, c.id, pk, e.target.value)}
+                                                                        className={`w-full h-8 text-center text-xs font-black rounded-lg border outline-none focus:border-red-600 ${
+                                                                            c.sugeridoManual && c.sugeridoManual[pk] !== undefined
+                                                                                ? 'bg-red-50 border-red-300 text-red-800'
+                                                                                : 'bg-slate-50 border-slate-200 text-slate-800'
+                                                                        }`}
+                                                                    />
+                                                                ))}
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Acciones discretas desplegables al tocar el nombre */}
+                                                        {menuAbierto && (
+                                                            <div className="px-3 pb-2 flex items-center gap-1.5 pl-11 fade-in">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => moverClienteRutero(r.ruta.id, c.id, -1)}
+                                                                    disabled={c.ordenVisita === 1}
+                                                                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-[11px] font-black text-slate-700"
+                                                                >
+                                                                    ↑ Subir
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => moverClienteRutero(r.ruta.id, c.id, 1)}
+                                                                    disabled={c.ordenVisita === r.totalClientes}
+                                                                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-[11px] font-black text-slate-700"
+                                                                >
+                                                                    ↓ Bajar
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setEditandoRutero({
+                                                                            rutaId: r.ruta.id,
+                                                                            clienteId: c.id,
+                                                                            nombre: c.nombre || '',
+                                                                            telefono: c.telefono || '',
+                                                                            datos: c.datos || ''
+                                                                        });
+                                                                        setClienteAccionAbierto(null);
+                                                                    }}
+                                                                    className="px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-[11px] font-black text-red-700"
+                                                                >
+                                                                    Editar
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => eliminarClienteRutero(r.ruta.id, c)}
+                                                                    className="px-2 py-1 rounded-md bg-white border border-red-200 hover:bg-red-100 text-[11px] font-black text-red-600"
+                                                                >
+                                                                    Quitar
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
-                            ))}
-                        </div>
-                    )}
+                            </div>
+                        );
+                    })()}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
                         PESTAÑA 3: GASTOS DEL DÍA (SIN ENCABEZADO NI TOQUE RÁPIDO — SUMA GASTO TOTAL DEL DÍA Y RESTA EN VENTA Y UTILIDAD)
