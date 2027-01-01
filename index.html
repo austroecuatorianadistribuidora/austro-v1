@@ -1202,7 +1202,168 @@
         return { intent: 'desconocido', textoOriginal: raw };
     };
 
-    // Motor IA Conversacional Real (Google Gemini 2.5 Flash): conversa naturalmente con memoria y acceso completo a los datos de la app
+    // Herramientas nativas de Gemini (Function Calling) para que Gemini converse 100% libre y además opere la app cuando se le pida
+    const GEMINI_APP_TOOLS = [{
+        functionDeclarations: [
+            {
+                name: 'registrar_venta_visita',
+                description: 'Prepara o registra en la app una visita, venta y/o devolución de Avena Polaca a un cliente. Úsala SOLO cuando el usuario pida anotar/registrar una venta, visita o devolución.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        cliente: { type: 'STRING', description: 'Nombre del cliente o "Consumidor Final"' },
+                        ciudad: { type: 'STRING', description: 'Ciudad o sector si se menciona' },
+                        fecha: { type: 'STRING', description: 'Fecha YYYY-MM-DD' },
+                        v165: { type: 'INTEGER', description: 'Unidades vendidas de Vaso 165g (pequeño)' },
+                        v340: { type: 'INTEGER', description: 'Unidades vendidas de Vaso 340g (grande)' },
+                        v500: { type: 'INTEGER', description: 'Unidades vendidas de Botella 1/2 Litro' },
+                        d165: { type: 'INTEGER', description: 'Unidades devueltas/repuestas sin cobro de Vaso 165g' },
+                        d340: { type: 'INTEGER', description: 'Unidades devueltas/repuestas sin cobro de Vaso 340g' },
+                        d500: { type: 'INTEGER', description: 'Unidades devueltas/repuestas sin cobro de Botella 1/2 Litro' },
+                        precio165: { type: 'NUMBER', description: 'Precio unitario para 165g si pidió cambiarlo (por defecto 0.42)' },
+                        precio340: { type: 'NUMBER', description: 'Precio unitario para 340g si pidió cambiarlo (por defecto 0.84)' },
+                        precio500: { type: 'NUMBER', description: 'Precio unitario para 1/2L si pidió cambiarlo (por defecto 1.04)' },
+                        esSinVenta: { type: 'BOOLEAN', description: 'True si fue visita sin venta (cerrado / no compró)' }
+                    }
+                }
+            },
+            {
+                name: 'registrar_carga',
+                description: 'Prepara o registra en la app la carga del camión para hoy, mañana, Oriente (2 días Mié+Jue) o cualquier fecha. Si el usuario pide registrar carga sin dar aún cantidades, pasa cantidades en 0.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        fecha: { type: 'STRING', description: 'Fecha YYYY-MM-DD' },
+                        ciudad: { type: 'STRING', description: 'Zona o ciudad (usa "Oriente" si es para Oriente Mié+Jue)' },
+                        p165: { type: 'INTEGER', description: 'Unidades cargadas de Vaso 165g' },
+                        p340: { type: 'INTEGER', description: 'Unidades cargadas de Vaso 340g' },
+                        p500: { type: 'INTEGER', description: 'Unidades cargadas de Botella 1/2 Litro' }
+                    }
+                }
+            },
+            {
+                name: 'registrar_gasto',
+                description: 'Prepara o registra un gasto operativo (combustible, diésel, almuerzo, peaje, hospedaje, mantenimiento, etc.). Si aún no dijo el monto, pasa monto en 0.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        fecha: { type: 'STRING', description: 'Fecha YYYY-MM-DD' },
+                        descripcion: { type: 'STRING', description: 'Concepto limpio del gasto (ej. Combustible, Almuerzo, Peaje)' },
+                        monto: { type: 'NUMBER', description: 'Monto en dólares' }
+                    }
+                }
+            },
+            {
+                name: 'modificar_borrador_actual',
+                description: 'Modifica cantidades, devoluciones, precios unitarios o nombre del cliente en el borrador pendiente actual.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        modo: { type: 'STRING', description: '"fijar", "sumar", "restar", "precio" o "cliente"' },
+                        cliente: { type: 'STRING', description: 'Nuevo nombre de cliente si modo="cliente"' },
+                        esDevolucion: { type: 'BOOLEAN', description: 'True si el cambio de cantidad es sobre las devoluciones' },
+                        p165: { type: 'INTEGER', description: 'Cantidad para Vaso 165g' },
+                        p340: { type: 'INTEGER', description: 'Cantidad para Vaso 340g' },
+                        p500: { type: 'INTEGER', description: 'Cantidad para Botella 1/2L' },
+                        precio165: { type: 'NUMBER', description: 'Nuevo precio unitario en dólares para Vaso 165g (ej. 0.40)' },
+                        precio340: { type: 'NUMBER', description: 'Nuevo precio unitario en dólares para Vaso 340g (ej. 0.80)' },
+                        precio500: { type: 'NUMBER', description: 'Nuevo precio unitario en dólares para Botella 1/2L (ej. 1.00)' }
+                    }
+                }
+            },
+            {
+                name: 'confirmar_o_cancelar_borrador',
+                description: 'Confirma (guarda definitivamente) o cancela el borrador pendiente actual cuando el usuario dice sí/grabar/confirmar o no/cancelar.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        accion: { type: 'STRING', description: '"confirmar" o "cancelar"' }
+                    },
+                    required: ['accion']
+                }
+            }
+        ]
+    }];
+
+    const traducirFunctionCallGemini = (fc, hoyIso, clientesRutero, texto, modelo) => {
+        const name = fc.name;
+        const a = fc.args || {};
+        if (name === 'confirmar_o_cancelar_borrador') {
+            return { intent: a.accion === 'cancelar' ? 'cancelar' : 'confirmar', textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+        }
+        if (name === 'registrar_carga') {
+            const q1 = parseInt(a.p165) || 0, q2 = parseInt(a.p340) || 0, q3 = parseInt(a.p500) || 0;
+            const f = a.fecha || hoyIso;
+            if (q1 + q2 + q3 <= 0) {
+                return { intent: 'iniciar_carga', fecha: f, fechaEtiqueta: f, ciudad: a.ciudad || '', textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+            }
+            return { intent: 'carga', fecha: f, fechaEtiqueta: f, ciudad: a.ciudad || '', p1: q1, p2: q2, p3: q3, textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+        }
+        if (name === 'registrar_gasto') {
+            const monto = parseFloat(a.monto) || 0;
+            const f = a.fecha || hoyIso;
+            const desc = (a.descripcion || 'Gasto de ruta').trim();
+            if (monto <= 0) {
+                return { intent: 'iniciar_gasto', fecha: f, fechaEtiqueta: f, descripcion: desc, textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+            }
+            return { intent: 'gasto', fecha: f, fechaEtiqueta: f, descripcion: desc, monto: parseFloat(monto.toFixed(2)), textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+        }
+        if (name === 'modificar_borrador_actual') {
+            let cli = a.cliente || '';
+            let cliRutero = null;
+            if (cli && !esConsumidorFinal(cli)) {
+                const match = buscarMejorClienteRutero({ cliente: cli }, clientesRutero);
+                if (match) { cli = match.nombre; cliRutero = match; }
+            }
+            return {
+                intent: 'modificar_borrador',
+                modo: a.modo || ((a.precio165 || a.precio340 || a.precio500) ? 'precio' : 'fijar'),
+                cliente: cli,
+                clienteRutero: cliRutero,
+                esDevolucion: !!a.esDevolucion,
+                p1: parseInt(a.p165) || 0,
+                p2: parseInt(a.p340) || 0,
+                p3: parseInt(a.p500) || 0,
+                precios: (a.precio165 || a.precio340 || a.precio500) ? {
+                    p1: a.precio165 || null,
+                    p2: a.precio340 || null,
+                    p3: a.precio500 || null
+                } : null,
+                textoOriginal: texto,
+                viaGemini: true,
+                modeloUsado: modelo
+            };
+        }
+        if (name === 'registrar_venta_visita') {
+            let cli = (a.cliente || 'Consumidor Final').trim();
+            let cliRutero = null;
+            if (cli && !esConsumidorFinal(cli)) {
+                const match = buscarMejorClienteRutero({ cliente: cli }, clientesRutero);
+                if (match) { cli = match.nombre; cliRutero = match; }
+            }
+            return {
+                intent: 'visita_venta',
+                fecha: a.fecha || hoyIso,
+                cliente: cli,
+                clienteRutero: cliRutero,
+                ciudad: a.ciudad || '',
+                venta: { p1: parseInt(a.v165) || 0, p2: parseInt(a.v340) || 0, p3: parseInt(a.v500) || 0 },
+                devoluciones: { p1: parseInt(a.d165) || 0, p2: parseInt(a.d340) || 0, p3: parseInt(a.d500) || 0 },
+                precios: {
+                    p1: a.precio165 ? parseFloat(a.precio165) : 0.42,
+                    p2: a.precio340 ? parseFloat(a.precio340) : 0.84,
+                    p3: a.precio500 ? parseFloat(a.precio500) : 1.04
+                },
+                esSinVenta: !!a.esSinVenta,
+                textoOriginal: texto,
+                viaGemini: true,
+                modeloUsado: modelo
+            };
+        }
+        return null;
+    };
+
+    // Motor IA Gemini General SIN LÍMITES: conversa libremente sobre cualquier tema del mundo o de la app + ejecuta acciones con Function Calling
     const interpretarDictadoConGemini = async (texto, apiKey, contexto = {}) => {
         if (!apiKey) return null;
         const {
@@ -1214,74 +1375,65 @@
             datosApp = {}
         } = contexto;
         const hoyIso = fechaTrabajo || new Date().toISOString().split('T')[0];
-        const nombresClientes = clientesRutero.slice(0, 50).map(c =>
-            `${c.nombre} (${c.rutaDia || ''}, real:${c.ventaRealUnidades || 0}u, ideal:${c.ventaIdealProd?.p1 || 0}/${c.ventaIdealProd?.p2 || 0}/${c.ventaIdealProd?.p3 || 0}, dev:${c.porcentajeDevolucion || 0}%)`
+        const nombresClientes = clientesRutero.slice(0, 80).map(c =>
+            `${c.nombre} [${c.datos || c.rutaDia || ''}] (real:${c.ventaRealUnidades || 0}u/$${c.ventaRealMonto || 0}, ideal:${c.ventaIdealProd?.p1 || 0}/${c.ventaIdealProd?.p2 || 0}/${c.ventaIdealProd?.p3 || 0}, dev:${c.porcentajeDevolucion || 0}%)`
         ).join('; ');
 
-        const historialTxt = (historialChat || []).slice(-8).map(m => `${m.rol === 'usuario' ? 'Andrés' : 'Asistente'}: ${m.texto}`).join('\n');
-
-        const systemPrompt = `Eres el copiloto IA personal de Andrés Cárdenas, distribuidor de Avena Polaca en Ecuador.
-Hablas en español natural, cercano, claro y breve (ideal para escucharse en voz alta mientras trabaja en ruta).
-PUEDES CONVERSAR NORMALMENTE sobre cualquier pregunta, consejo de ruta, análisis de ventas, utilidad, caducados o planificación, Y ADEMÁS ejecutar registros en la app.
-
-FECHA ACTUAL: ${hoyIso} (${obtenerRutaPorFecha(hoyIso).dia}: ${obtenerRutaPorFecha(hoyIso).nombre}).
-RUTAS OFICIALES 2027:
-- Domingo: La Victoria, Girón, Yunguilla, Santa Isabel, La Unión.
-- Lunes: Cañar, Tambo, Zhud, Suscal, Javín, Chunchi, Alausí.
-- Martes: Libre.
-- Zona General ORIENTE (2 días con 1 sola carga y 1 sola liquidación de ventas y utilidad):
-  • Día 1 (Miércoles): Plan de Milagro, Indanza, San Juan Bosco, Gualaquiza, Limón.
-  • Día 2 (Jueves): Méndez, Patuca, Tayuza, Logroño, Huambi (arranca con la carga sobrante del Miércoles).
-- Viernes y Sábado: Libre.
-PRODUCTOS OFICIALES (PVD / Costo):
-- p1: Vaso 165g (pequeño/chico) = $0.42 (costo $0.31)
-- p2: Vaso 340g (grande) = $0.84 (costo $0.70)
-- p3: Botella 1/2 Litro (500ml/botella) = $1.04 (costo $0.89)
-
-DATOS EN VIVO DE LA APP:
-${JSON.stringify(datosApp)}
-
-SALDO ACTUAL EN CAMIÓN: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin carga registrada hoy'}.
-BORRADOR PENDIENTE ACTUAL: ${borradorActual ? JSON.stringify(borradorActual) : 'Ninguno'}.
-CLIENTES CONSOLIDADOS (muestra): ${nombresClientes || 'Ninguno aún'}.
-
-HISTORIAL RECIENTE DE CONVERSACIÓN:
-${historialTxt || '(Inicio de conversación)'}
-
-Responde SIEMPRE en JSON válido con esta estructura exacta:
-{
-  "intent": "conversacion" | "visita_venta" | "carga" | "iniciar_carga" | "gasto" | "iniciar_gasto" | "modificar_borrador" | "confirmar" | "cancelar",
-  "respuesta": "Tu respuesta natural y conversacional para Andrés (siempre llénala con un tono humano y útil)",
-  "fecha": "YYYY-MM-DD (calcula hoy, mañana, ayer, lunes, etc.)",
-  "cliente": "nombre del cliente si aplica o ''",
-  "ciudad": "ciudad si aplica o ''",
-  "venta": { "p1": 0, "p2": 0, "p3": 0 },
-  "devoluciones": { "p1": 0, "p2": 0, "p3": 0 },
-  "precios": { "p1": null, "p2": null, "p3": null },
-  "esSinVenta": false,
-  "p1": 0, "p2": 0, "p3": 0,
-  "modo": "fijar" | "sumar" | "restar" | "cliente" | "precio",
-  "esDevolucion": false,
-  "descripcion": "",
-  "monto": 0
-}
-
-REGLAS CLAVE:
-- Para CUALQUIER pregunta, análisis, saludo, charla, consejo de cuánto cargar, resumen de ventas/utilidad/gastos/caducados o duda sobre la app, usa intent="conversacion" y responde directamente en "respuesta" usando los DATOS EN VIVO DE LA APP!
-- Si Andrés pide registrar una venta/visita/devolución → intent="visita_venta" (incluye precios personalizados si pide cobrar ej. 40 centavos en vez de 42).
-- Si pide registrar una carga con cantidades (para hoy, mañana o cualquier día) → intent="carga" con "fecha", p1, p2, p3.
-- Si pide registrar una carga SIN decir cantidades aún → intent="iniciar_carga" con "fecha".
-- Si pide registrar un gasto con monto (ej. combustible 20 dólares) → intent="gasto" con descripcion y monto.
-- Si pide registrar un gasto SIN monto → intent="iniciar_gasto" con descripcion.
-- Si hay borrador pendiente y pide cambiar cantidad/precio/cliente → intent="modificar_borrador".
-- Si hay borrador pendiente y dice sí/grabar/confirmar → intent="confirmar". Si dice no/cancelar → intent="cancelar".`;
+        const systemPrompt = `Eres Gemini, el asistente inteligente general y copiloto de voz de Andrés Cárdenas (distribuidor oficial de Avena Polaca en Ecuador).
+MODO SIN LÍMITES:
+1. Puedes mantener CUALQUIER conversación abierta y sin límites con Andrés: tanto consultas detalladas sobre su aplicación y negocio, como CUALQUIER otro diálogo general (cálculos, finanzas personales, redacción de mensajes o correos, ideas de negocio, distancias/clima/rutas de Ecuador, mecánica automotriz, cultura general, noticias, consejos o charla normal mientras conduce). Nunca rechaces un tema por no ser de ventas.
+2. Responde en español natural, cálido, directo y claro. Cuando la respuesta se va a leer por voz, evita tablas Markdown pesadas y ve directo al grano (pero si te pide redactar un texto largo o explicar algo a fondo, hazlo completo).
+3. Tienes acceso en tiempo real a TODOS los datos de su aplicación:
+   - Fecha actual en la app: ${hoyIso} (${obtenerRutaPorFecha(hoyIso).dia}: ${obtenerRutaPorFecha(hoyIso).nombre}).
+   - Rutas Oficiales 2027:
+     • Domingo: La Victoria → Girón → Yunguilla → Santa Isabel → La Unión.
+     • Lunes: Cañar → El Tambo → Zhud → Suscal → Javín → Chunchi → Alausí.
+     • Martes: Libre.
+     • Zona General ORIENTE (2 días con 1 sola carga y 1 sola venta/utilidad unificada):
+       - Día 1 (Miércoles): Plan de Milagro → Indanza → San Juan Bosco → Gualaquiza → Limón.
+       - Día 2 (Jueves): Méndez → Patuca → Tayuza → Logroño → Huambi (arranca con la carga sobrante del Miércoles).
+     • Viernes y Sábado: Libre.
+   - Productos Avena Polaca (PVD / Costo / Utilidad):
+     • Vaso 165g (pequeño): PVD $0.42 | Costo $0.31 | Utilidad $0.11
+     • Vaso 340g (grande): PVD $0.84 | Costo $0.70 | Utilidad $0.14
+     • Botella 1/2 Litro (500ml): PVD $1.04 | Costo $0.89 | Utilidad $0.15
+   - Estado en vivo de la app (2027 + Resumen histórico 2026): ${JSON.stringify(datosApp)}
+   - Inventario actual en camión: ${resumenCamion ? JSON.stringify(resumenCamion) : 'Sin carga activa'}
+   - Borrador pendiente de confirmar en pantalla: ${borradorActual ? JSON.stringify(borradorActual) : 'Ninguno'}
+   - Catálogo consolidado de clientes: ${nombresClientes || 'Sin clientes aún'}
+4. USO DE HERRAMIENTAS:
+   - Llama a una función (registrar_venta_visita, registrar_carga, registrar_gasto, modificar_borrador_actual, confirmar_o_cancelar_borrador) ÚNICAMENTE cuando Andrés te pida registrar, cambiar, confirmar o cancelar una operación en la app.
+   - Para cualquier consulta (de la app o de cualquier otro tema), NO llames funciones: responde directamente conversando con total libertad.`;
 
         const claveLimpia = String(apiKey || '').replace(/[\s"']/g, '');
         if (claveLimpia.length < 15) {
             return { errorGemini: 'La clave pegada está incompleta o vacía.' };
         }
 
-        // Autodetectar los modelos reales disponibles para esta API Key (evita errores por nombres retirados)
+        // Construir historial multi-turno real (user / model) para memoria fluida de conversación
+        const turnosPrevios = [];
+        (historialChat || []).filter(m => m && m.id !== 'bienvenida_ia' && m.texto).slice(-12).forEach(m => {
+            const role = m.rol === 'usuario' ? 'user' : 'model';
+            const txt = String(m.texto).trim();
+            if (!txt) return;
+            if (turnosPrevios.length === 0 && role === 'model') return; // Gemini requiere iniciar con 'user'
+            if (turnosPrevios.length > 0 && turnosPrevios[turnosPrevios.length - 1].role === role) {
+                turnosPrevios[turnosPrevios.length - 1].parts[0].text += '\n' + txt;
+            } else {
+                turnosPrevios.push({ role, parts: [{ text: txt }] });
+            }
+        });
+        if (turnosPrevios.length > 0 && turnosPrevios[turnosPrevios.length - 1].role === 'user') {
+            if (turnosPrevios[turnosPrevios.length - 1].parts[0].text === texto.trim()) {
+                // Ya incluye el mensaje actual
+            } else {
+                turnosPrevios[turnosPrevios.length - 1].parts[0].text += '\n' + texto;
+            }
+        } else {
+            turnosPrevios.push({ role: 'user', parts: [{ text: texto }] });
+        }
+
+        // Autodetectar los modelos reales disponibles para esta API Key
         let modelosGemini = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
         try {
             if (window.__modelosGeminiCache && window.__modelosGeminiCache.key === claveLimpia && window.__modelosGeminiCache.lista.length > 0) {
@@ -1306,84 +1458,68 @@ REGLAS CLAVE:
                     window.__modelosGeminiCache = { key: claveLimpia, lista: ordenados };
                 }
             }
-        } catch (e) {
-            // Si falla el listado, continuar con los modelos por defecto
-        }
+        } catch (e) {}
 
         let ultimoError = '';
 
         for (const modelo of modelosGemini) {
-            try {
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(claveLimpia)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nMensaje actual de Andrés: "${texto}"` }] }],
-                        generationConfig: { temperature: 0.35 }
-                    })
-                });
-                if (!resp.ok) {
-                    const errBody = await resp.json().catch(() => ({}));
-                    const errMsg = errBody?.error?.message || `HTTP ${resp.status}`;
-                    ultimoError = `${modelo}: ${errMsg}`;
-                    if (resp.status === 400 && /api\s*key/i.test(errMsg)) {
-                        return { errorGemini: `Clave API inválida (${errMsg}). Verifica que la copiaste completa desde Google AI Studio.` };
-                    }
-                    if (resp.status === 403) {
-                        return { errorGemini: `Clave sin permiso (${errMsg}).` };
-                    }
-                    continue;
-                }
-                const data = await resp.json();
-                const parts = data?.candidates?.[0]?.content?.parts || [];
-                const rawText = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('\n').trim()
-                    || parts.map(p => p.text || '').join('\n').trim();
-                if (!rawText) {
-                    ultimoError = `${modelo}: respuesta vacía`;
-                    continue;
-                }
-
-                // Extraer JSON limpiando posibles bloques ```json ... ```
-                let parsed = null;
+            for (const usarTools of [true, false]) {
                 try {
-                    const limpio = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-                    const firstBrace = limpio.indexOf('{');
-                    const lastBrace = limpio.lastIndexOf('}');
-                    const jsonStr = (firstBrace >= 0 && lastBrace > firstBrace) ? limpio.slice(firstBrace, lastBrace + 1) : limpio;
-                    parsed = JSON.parse(jsonStr);
-                } catch (parseErr) {
-                    // Si Gemini respondió texto natural en vez de JSON, devolverlo como conversación directa!
+                    const reqBody = {
+                        systemInstruction: { parts: [{ text: systemPrompt }] },
+                        contents: turnosPrevios,
+                        generationConfig: { temperature: 0.55 }
+                    };
+                    if (usarTools) {
+                        reqBody.tools = GEMINI_APP_TOOLS;
+                    }
+                    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(claveLimpia)}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(reqBody)
+                    });
+                    if (!resp.ok) {
+                        const errBody = await resp.json().catch(() => ({}));
+                        const errMsg = errBody?.error?.message || `HTTP ${resp.status}`;
+                        ultimoError = `${modelo}: ${errMsg}`;
+                        if (resp.status === 400 && /api\s*key/i.test(errMsg)) {
+                            return { errorGemini: `Clave API inválida (${errMsg}). Verifica que la copiaste completa desde Google AI Studio.` };
+                        }
+                        if (resp.status === 403) {
+                            return { errorGemini: `Clave sin permiso (${errMsg}).` };
+                        }
+                        // Si el modelo rechazó tools con 400, reintentar sin tools en este mismo modelo
+                        if (usarTools && resp.status === 400) continue;
+                        break;
+                    }
+                    const data = await resp.json();
+                    const parts = data?.candidates?.[0]?.content?.parts || [];
+
+                    // 1. Verificar si Gemini invocó una herramienta de acción de la app
+                    const partFn = parts.find(p => p && p.functionCall);
+                    if (partFn && partFn.functionCall) {
+                        const accionTraducida = traducirFunctionCallGemini(partFn.functionCall, hoyIso, clientesRutero, texto, modelo);
+                        if (accionTraducida) return accionTraducida;
+                    }
+
+                    // 2. Respuesta conversacional libre (sobre la app o cualquier tema sin límites)
+                    const rawText = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('\n').trim()
+                        || parts.map(p => p.text || '').join('\n').trim();
+                    if (!rawText) {
+                        ultimoError = `${modelo}: respuesta vacía`;
+                        break;
+                    }
                     return {
                         intent: 'conversacion',
-                        respuesta: rawText.replace(/```[\s\S]*?```/g, '').trim(),
+                        respuesta: rawText,
                         textoOriginal: texto,
                         viaGemini: true,
                         modeloUsado: modelo
                     };
+                } catch (e) {
+                    ultimoError = `${modelo}: ${e.message || e}`;
+                    break;
                 }
-
-                if (!parsed || !parsed.intent) {
-                    if (parsed && parsed.respuesta) {
-                        return { intent: 'conversacion', respuesta: parsed.respuesta, textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
-                    }
-                    continue;
-                }
-
-                // Vincular con rutero si aplica
-                if (parsed.cliente && !esConsumidorFinal(parsed.cliente)) {
-                    const match = buscarMejorClienteRutero({ cliente: parsed.cliente }, clientesRutero);
-                    if (match) {
-                        parsed.cliente = match.nombre;
-                        parsed.clienteRutero = match;
-                    }
-                }
-                parsed.textoOriginal = texto;
-                parsed.viaGemini = true;
-                parsed.modeloUsado = modelo;
-                return parsed;
-            } catch (e) {
-                ultimoError = `${modelo}: ${e.message || e}`;
-                continue;
             }
         }
         return { errorGemini: ultimoError || 'No se pudo conectar con Google Gemini.' };
@@ -1722,7 +1858,26 @@ REGLAS CLAVE:
             XLSX.writeFile(wb, `Cierre_Anual_2026_AvenaPolaca.xlsx`);
         };
 
-        // ── MODO OFFLINE / SIN SEÑAL + COLA DE SINCRONIZACIÓN AUTOMÁTICA ──
+        // Resumen rápido 2026 en memoria (ligero, solo suma totales una vez para que Gemini pueda responder comparativas 2026 vs 2027)
+        const totalesRapidos2026ParaIA = useMemo(() => {
+            let venta26 = 0, unids26 = 0, notas26 = 0, gastos26 = 0, dev26 = 0;
+            (ventasNotas || []).forEach(v => {
+                if (!v.esConsumidorFinalAuto && !v.esCuadreFirme && v.fecha >= '2026-01-01' && v.fecha <= '2026-12-31') {
+                    notas26++;
+                    venta26 += Number(v.totalMonto) || 0;
+                    unids26 += Number(v.totalUnidades) || 0;
+                }
+            });
+            (docsGasto || []).forEach(g => { if (g.fecha >= '2026-01-01' && g.fecha <= '2026-12-31') gastos26 += parseFloat(g.monto) || 0; });
+            (docsDevolucion || []).forEach(d => { if (d.fecha >= '2026-01-01' && d.fecha <= '2026-12-31') dev26 += obtenerCostoDevolucion(d); });
+            return {
+                notas: notas26,
+                unidades: unids26,
+                ventaTotal: parseFloat(venta26.toFixed(2)),
+                gastos: parseFloat(gastos26.toFixed(2)),
+                devolucionesCosto: parseFloat(dev26.toFixed(2))
+            };
+        }, [ventasNotas, docsGasto, docsDevolucion]);
         const [enLinea, setEnLinea] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true));
         const [colaOffline, setColaOffline] = useState(() => {
             try { const s = localStorage.getItem('austropolaca_offline_queue_v1'); if (s) return JSON.parse(s); } catch(e) {}
@@ -4473,8 +4628,8 @@ REGLAS CLAVE:
                 id: 'bienvenida_ia',
                 rol: 'ia',
                 hora: horaCortaActual(),
-                texto: '¡Hola Andrés! Soy tu Asistente de Voz IA. Dicta tu carga del día o cada visita y te diré al instante cuánto cobrar, guardaré la hora exacta para tu ruta y cuánto te falta por vender.',
-                detalle: 'Ejemplos: "Cargo 400 pequeños, 200 grandes y 20 botellas" • "Panadería Kprichos 30 pequeños, 15 grandes y 2 devoluciones de 165" • "¿Cuánto me falta por vender?"'
+                texto: '¡Hola Andrés! Soy Gemini, tu asistente general sin límites y copiloto de ruta. Puedes preguntarme cualquier cosa de la aplicación (ventas 2027, resumen 2026, utilidad, Oriente, clientes), dictarme cargas, visitas o gastos, o conversar libremente sobre cualquier tema.',
+                detalle: 'Con tu clave Gemini activa arriba ("✨ Gemini IA Activa"), conversas sin límites de temas y yo opero la app cuando me pidas registrar algo.'
             }
         ]));
 
@@ -4958,6 +5113,7 @@ REGLAS CLAVE:
                         utilidadNeta: calculosCajaYUtilidad.mensual.utilidadNetaReal
                     },
                     cargaManana: cargasManana.length > 0 ? cargasManana.map(c => ({ p1: c.p1, p2: c.p2, p3: c.p3, total: c.totalUnidades })) : 'Sin carga registrada',
+                    cierreHistorico2026: totalesRapidos2026ParaIA,
                     rutasResumen: hojaDeRutaData.map(r => ({
                         dia: r.ruta.dia,
                         zona: r.ruta.nombre,
@@ -5690,13 +5846,29 @@ REGLAS CLAVE:
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <span className="text-[10px] font-black uppercase tracking-widest text-[#25D366] block">
-                                            🎙️ CONVERSACIÓN IA EN TIEMPO REAL • {obtenerRutaPorFecha(formNota.fecha || today).dia}
+                                            ✨ GEMINI GENERAL SIN LÍMITES • {obtenerRutaPorFecha(formNota.fecha || today).dia}
                                         </span>
                                         <h2 className="text-base sm:text-lg font-black uppercase leading-tight">
-                                            Dictado de Visitas, Cargas y Cobro
+                                            Asistente Gemini + Copiloto de Ruta
                                         </h2>
                                     </div>
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setBorradorVoz(null);
+                                                setMensajesVoz([{
+                                                    id: 'bienvenida_ia',
+                                                    rol: 'ia',
+                                                    hora: horaCortaActual(),
+                                                    texto: 'Conversación reiniciada. ¿Sobre qué quieres hablar o qué registramos hoy?'
+                                                }]);
+                                            }}
+                                            className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-black"
+                                            title="Iniciar nueva conversación limpia"
+                                        >
+                                            🧹 Nuevo Chat
+                                        </button>
                                         <input
                                             type="date"
                                             value={formNota.fecha}
