@@ -1413,7 +1413,9 @@ REGLAS CLAVE:
     } catch(e) {}
 
     function App() {
-        const today = new Date().toISOString().split('T')[0];
+        const FECHA_INICIO_2027 = '2027-01-01';
+        const todayReal = new Date().toISOString().split('T')[0];
+        const today = todayReal >= FECHA_INICIO_2027 ? todayReal : FECHA_INICIO_2027;
         const rutaHoy = obtenerRutaPorFecha(today);
 
         const [user, setUser] = useState(null);
@@ -1458,6 +1460,168 @@ REGLAS CLAVE:
             } catch(e) {}
             return {};
         });
+
+        // ── SEPARACIÓN LIMPIA DE OPERACIÓN 2027 (DESDE 0) VS ARCHIVO HISTÓRICO 2026 ──
+        const ventasNotas2027 = useMemo(() => (ventasNotas || []).filter(v => (v.fecha || '') >= FECHA_INICIO_2027), [ventasNotas]);
+        const docsGasto2027 = useMemo(() => (docsGasto || []).filter(g => (g.fecha || '') >= FECHA_INICIO_2027), [docsGasto]);
+        const docsDevolucion2027 = useMemo(() => (docsDevolucion || []).filter(d => (d.fecha || '') >= FECHA_INICIO_2027), [docsDevolucion]);
+        const cargas2027 = useMemo(() => (cargas || []).filter(c => (c.fecha || '') >= FECHA_INICIO_2027), [cargas]);
+        const docsCompra2027 = useMemo(() => (docsCompra || []).filter(c => (c.fecha || '') >= FECHA_INICIO_2027), [docsCompra]);
+
+        // ── RESUMEN COMPLETO DEL AÑO 2026 (CÁLCULO PEREZOSO: 0 MS CUANDO NO ESTÁS EN ESTA PESTAÑA) ──
+        const resumen2026Data = useMemo(() => {
+            if (activeTab !== 'resumen2026') return null;
+            const es2026 = (f) => { const s = String(f || ''); return s >= '2026-01-01' && s <= '2026-12-31'; };
+            const notas26 = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && es2026(v.fecha));
+            const gastos26 = (docsGasto || []).filter(g => es2026(g.fecha));
+            const devs26 = (docsDevolucion || []).filter(d => es2026(d.fecha));
+            const compras26 = (docsCompra || []).filter(c => es2026(c.fecha));
+
+            let ventaTotal = 0, costoTotal = 0, unidadesTotal = 0;
+            const prodTot = { p1: 0, p2: 0, p3: 0 };
+            const porMes = {};
+            const nombresMes = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+            const asegurarMes = (ym) => {
+                if (!porMes[ym]) {
+                    const mIdx = Math.max(0, Math.min(11, (parseInt(ym.slice(5, 7), 10) || 1) - 1));
+                    porMes[ym] = { ym, nombre: `${nombresMes[mIdx]} 2026`, visitas: 0, unidades: 0, venta: 0, costo: 0, gastos: 0, devoluciones: 0, devUnids: 0 };
+                }
+                return porMes[ym];
+            };
+
+            const agruparCli26 = crearAgrupadorClientes();
+            const clientes26Map = {};
+
+            notas26.forEach(v => {
+                const ym = String(v.fecha || '2026-01-01').slice(0, 7);
+                const m = asegurarMes(ym);
+                m.visitas += 1;
+                let vMonto = 0, vCosto = 0, vUnids = 0;
+                (v.items || []).forEach(it => {
+                    const pid = normalizarIdProducto(it);
+                    const base = PRODUCTOS_POLACA.find(p => p.id === pid);
+                    const q = parseInt(it.q) || 0;
+                    if (pid && base && q > 0) {
+                        const pvd = parseFloat(it.pvd) || base.pvd;
+                        const c = parseFloat(it.costo) || base.costo;
+                        const sub = Number(it.subtotal) || (q * pvd);
+                        vUnids += q;
+                        vMonto += sub;
+                        vCosto += q * c;
+                        prodTot[pid] += q;
+                    }
+                });
+                ventaTotal += vMonto;
+                costoTotal += vCosto;
+                unidadesTotal += vUnids;
+                m.unidades += vUnids;
+                m.venta += vMonto;
+                m.costo += vCosto;
+
+                if (!esConsumidorFinal(v.cliente)) {
+                    const ciudadZona = (v.ciudad || obtenerRutaPorFecha(v.fecha).nombre || 'Ruta').trim();
+                    const g = agruparCli26(v.cliente, ciudadZona);
+                    if (!clientes26Map[g.key]) {
+                        clientes26Map[g.key] = { key: g.key, nombre: g.nombre, ciudad: ciudadZona, visitas: 0, unidades: 0, monto: 0, devUnids: 0, devCosto: 0 };
+                    }
+                    clientes26Map[g.key].visitas += 1;
+                    clientes26Map[g.key].unidades += vUnids;
+                    clientes26Map[g.key].monto += vMonto;
+                }
+            });
+
+            let gastosTotal = 0;
+            gastos26.forEach(g => {
+                const val = parseFloat(g.monto) || 0;
+                gastosTotal += val;
+                const ym = String(g.fecha || '2026-01-01').slice(0, 7);
+                asegurarMes(ym).gastos += val;
+            });
+
+            let devCostoTotal = 0, devUnidsTotal = 0;
+            devs26.forEach(d => {
+                const cDev = obtenerCostoDevolucion(d);
+                const uDev = (d.items || []).reduce((a, it) => a + (parseInt(it.q) || 0), 0);
+                devCostoTotal += cDev;
+                devUnidsTotal += uDev;
+                const ym = String(d.fecha || '2026-01-01').slice(0, 7);
+                const m = asegurarMes(ym);
+                m.devoluciones += cDev;
+                m.devUnids += uDev;
+            });
+
+            const comprasTotal = compras26.reduce((a, c) => a + (parseFloat(c.monto) || 0), 0);
+            const utilidadBruta = parseFloat((ventaTotal - costoTotal).toFixed(2));
+            const utilidadNeta = parseFloat((utilidadBruta - gastosTotal - devCostoTotal).toFixed(2));
+
+            const listaMeses = Object.values(porMes)
+                .sort((a, b) => a.ym.localeCompare(b.ym))
+                .map(m => ({
+                    ...m,
+                    venta: parseFloat(m.venta.toFixed(2)),
+                    utilidadBruta: parseFloat((m.venta - m.costo).toFixed(2)),
+                    gastos: parseFloat(m.gastos.toFixed(2)),
+                    devoluciones: parseFloat(m.devoluciones.toFixed(2)),
+                    utilidadNeta: parseFloat(((m.venta - m.costo) - m.gastos - m.devoluciones).toFixed(2))
+                }));
+
+            const topClientes = Object.values(clientes26Map)
+                .map(c => ({ ...c, monto: parseFloat(c.monto.toFixed(2)) }))
+                .sort((a, b) => b.monto - a.monto)
+                .slice(0, 40);
+
+            return {
+                totalNotas: notas26.length,
+                unidadesTotal,
+                prodTot,
+                ventaTotal: parseFloat(ventaTotal.toFixed(2)),
+                costoTotal: parseFloat(costoTotal.toFixed(2)),
+                utilidadBruta,
+                gastosTotal: parseFloat(gastosTotal.toFixed(2)),
+                devCostoTotal: parseFloat(devCostoTotal.toFixed(2)),
+                devUnidsTotal,
+                utilidadNeta,
+                comprasTotal: parseFloat(comprasTotal.toFixed(2)),
+                comprasCount: compras26.length,
+                listaMeses,
+                topClientes
+            };
+        }, [activeTab, ventasNotas, docsGasto, docsDevolucion, docsCompra]);
+
+        const exportarResumen2026Excel = () => {
+            if (!resumen2026Data || !window.XLSX) return;
+            const wb = XLSX.utils.book_new();
+            const r = resumen2026Data;
+            const hojaResumen = [
+                ["CIERRE ANUAL 2026 - AVENA POLACA (ANDRÉS CÁRDENAS)"],
+                ["Métrica", "Valor"],
+                ["Total Visitas / Notas 2026", r.totalNotas],
+                ["Total Unidades Vendidas 2026", r.unidadesTotal],
+                ["  - Vaso 165g", r.prodTot.p1],
+                ["  - Vaso 340g", r.prodTot.p2],
+                ["  - Botella 1/2 Litro", r.prodTot.p3],
+                ["Venta Total Cobrada 2026 ($)", r.ventaTotal],
+                ["Costo Mercadería Vendida 2026 ($)", r.costoTotal],
+                ["Utilidad Bruta 2026 ($)", r.utilidadBruta],
+                ["(-) Gastos Operativos 2026 ($)", r.gastosTotal],
+                ["(-) Devoluciones al Costo 2026 ($)", r.devCostoTotal],
+                ["(=) UTILIDAD NETA REAL 2026 ($)", r.utilidadNeta],
+                ["Facturas de Compra 2026 ($)", r.comprasTotal]
+            ];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(hojaResumen), "Resumen 2026");
+            const hojaMeses = [
+                ["Mes", "Visitas", "Unidades", "Venta ($)", "Utilidad Bruta ($)", "Gastos ($)", "Devoluciones ($)", "Utilidad Neta ($)"],
+                ...r.listaMeses.map(m => [m.nombre, m.visitas, m.unidades, m.venta, m.utilidadBruta, m.gastos, m.devoluciones, m.utilidadNeta])
+            ];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(hojaMeses), "Mes a Mes 2026");
+            const hojaClientes = [
+                ["Cliente", "Ciudad / Zona", "Visitas", "Unidades", "Total Comprado 2026 ($)"],
+                ...r.topClientes.map(c => [c.nombre, c.ciudad, c.visitas, c.unidades, c.monto])
+            ];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(hojaClientes), "Clientes 2026");
+            XLSX.writeFile(wb, `Cierre_Anual_2026_AvenaPolaca.xlsx`);
+        };
 
         // ── MODO OFFLINE / SIN SEÑAL + COLA DE SINCRONIZACIÓN AUTOMÁTICA ──
         const [enLinea, setEnLinea] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true));
@@ -2247,21 +2411,12 @@ REGLAS CLAVE:
             mostrarAviso(`✓ Cuadre asentado en firme: ${cf.totalUnidades} u. vendidas • $${cf.totalMonto.toFixed(2)}`);
         };
 
-        const ventasNotasEfectivas = useMemo(() => {
-            const manuales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto);
-            if (liquidacionFacturasConsumidorFinal.notaConsumidorFinalAuto) {
-                return [liquidacionFacturasConsumidorFinal.notaConsumidorFinalAuto, ...manuales];
-            }
-            return manuales;
-        }, [ventasNotas, liquidacionFacturasConsumidorFinal]);
-
-        // ── PANTALLA ADJUNTA EN TIEMPO REAL: ÚNICAMENTE LA INFORMACIÓN SUMADA DEL DÍA ──
-        // Muestra en tiempo real cuánto se va vendiendo de cada ítem en el día y la suma total al final del día
+        // ── PANTALLA ADJUNTA EN TIEMPO REAL (SOLO 2027 DESDE 0) ──
         const resumenTiempoRealAdjunto = useMemo(() => {
             const fechaDiaActivo = formNota.fecha || today;
 
-            // Solo las notas de venta reales grabadas en el día seleccionado
-            const notasFiltradas = ordenarPorIngreso((ventasNotas || []).filter(v => {
+            // Solo las notas de venta reales grabadas en el día seleccionado (operación 2027)
+            const notasFiltradas = ordenarPorIngreso((ventasNotas2027 || []).filter(v => {
                 if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
                 return (v.fecha || today) === fechaDiaActivo;
             }));
@@ -2767,6 +2922,8 @@ REGLAS CLAVE:
             return todos;
         }, [hojaDeRutaData]);
 
+        const [mostrarSugerenciasCliente, setMostrarSugerenciasCliente] = useState(false);
+
         // Sugerencia memoizada del cliente activo en Nota de Venta Ágil (0 ms al tocar + / -)
         const clienteSugeridoNota = useMemo(() => {
             const nomCli = (formNota.cliente || '').trim();
@@ -2774,6 +2931,102 @@ REGLAS CLAVE:
             const cliMatch = buscarMejorClienteRutero({ cliente: nomCli, ruteroClienteId: formNota.ruteroClienteId }, listadoUnicoClientes);
             return (cliMatch && cliMatch.semanasConCompra > 0) ? cliMatch : null;
         }, [formNota.cliente, formNota.ruteroClienteId, listadoUnicoClientes]);
+
+        // Autocompletado predictivo instantáneo al digitar las primeras letras (prioriza ruta/ciudad del día)
+        const sugerenciasPredictivasNota = useMemo(() => {
+            const q = normTxt(formNota.cliente);
+            if (!q || q.length < 1) return [];
+            const rutaActId = obtenerRutaPorFecha(formNota.fecha || today).id;
+            const rutaObjetivo = rutaActId === 'martes_canar' ? 'lunes_alausi' : rutaActId;
+            const coincidencias = [];
+            for (let i = 0; i < listadoUnicoClientes.length; i++) {
+                const c = listadoUnicoClientes[i];
+                const nomNorm = normTxt(c.nombre);
+                const datosNorm = normTxt(c.datos);
+                const aliasMatch = (c.aliases || []).some(a => normTxt(a).includes(q));
+                const starts = nomNorm.startsWith(q) || (c.aliases || []).some(a => normTxt(a).startsWith(q));
+                const contains = starts || nomNorm.includes(q) || datosNorm.includes(q) || aliasMatch;
+                if (!contains) continue;
+                // No sugerir si ya es exactamente el nombre completo seleccionado
+                if (nomNorm === q) continue;
+                let score = 0;
+                if (starts) score += 100;
+                else if (nomNorm.includes(q)) score += 60;
+                else if (aliasMatch) score += 45;
+                else score += 25;
+                if (c.rutaId === rutaObjetivo) score += 40;
+                if (c.semanasConCompra > 0) score += Math.min(20, c.semanasConCompra * 3);
+                coincidencias.push({ cli: c, score });
+            }
+            coincidencias.sort((a, b) => b.score - a.score || (b.cli.ventaRealMonto || 0) - (a.cli.ventaRealMonto || 0));
+            return coincidencias.slice(0, 6).map(x => x.cli);
+        }, [formNota.cliente, formNota.fecha, listadoUnicoClientes, today]);
+
+        const seleccionarClientePredictivo = (cli, aplicarIdeal = false) => {
+            if (!cli) return;
+            setMostrarSugerenciasCliente(false);
+            setFormNota(prev => ({
+                ...prev,
+                cliente: cli.nombre,
+                ruteroClienteId: cli.id,
+                ciudad: cli.datos || cli.rutaNombre || prev.ciudad,
+                items: aplicarIdeal && cli.semanasConCompra > 0
+                    ? prev.items.map(it => ({ ...it, q: cli.ventaIdealProd?.[it.id] || 0 }))
+                    : prev.items
+            }));
+            if (aplicarIdeal && cli.semanasConCompra > 0) {
+                mostrarAviso(`⚡ ${cli.nombre} + Venta Ideal aplicada`);
+            }
+        };
+
+        // Detector perezoso de nombres similares en la misma ruta/ciudad para elegir 1 solo nombre oficial
+        const duplicadosSimilaresPorCiudad = useMemo(() => {
+            if (activeTab !== 'hojaRuta') return [];
+            const pares = [];
+            hojaDeRutaData.forEach(r => {
+                const lista = r.clientes || [];
+                const usados = new Set();
+                for (let i = 0; i < lista.length; i++) {
+                    if (usados.has(lista[i].id)) continue;
+                    for (let j = i + 1; j < lista.length; j++) {
+                        if (usados.has(lista[j].id)) continue;
+                        const a = lista[i], b = lista[j];
+                        if (nombresSimilares(a.nombre, b.nombre)) {
+                            pares.push({ rutaId: r.ruta.id, rutaDia: r.ruta.dia, rutaNombre: r.ruta.nombre, a, b });
+                            usados.add(b.id);
+                            break;
+                        }
+                    }
+                }
+            });
+            return pares.slice(0, 15);
+        }, [activeTab, hojaDeRutaData]);
+
+        const unificarParClientesEnRuta = async (rutaId, cliConservar, cliEliminar) => {
+            const lista = obtenerListaEditableRuta(rutaId);
+            const nuevaLista = [];
+            lista.forEach(c => {
+                if (c.id === cliEliminar.id) return;
+                if (c.id === cliConservar.id) {
+                    const aliasesSet = new Set([
+                        c.nombre,
+                        ...(c.aliases || []),
+                        cliEliminar.nombre,
+                        ...(cliEliminar.aliases || [])
+                    ].filter(Boolean));
+                    nuevaLista.push({
+                        ...c,
+                        telefono: c.telefono || cliEliminar.telefono || '',
+                        datos: c.datos || cliEliminar.datos || '',
+                        aliases: [...aliasesSet]
+                    });
+                } else {
+                    nuevaLista.push(c);
+                }
+            });
+            await guardarRuteroRuta(rutaId, nuevaLista);
+            mostrarAviso(`✓ Unificados en 1 solo cliente: "${cliConservar.nombre}"`);
+        };
 
         // Consolida en firme todos los clientes históricos (incluyendo Martes → Lunes) dentro del rutero oficial
         const consolidarTodosLosClientesEnRutero = async () => {
@@ -2968,10 +3221,10 @@ REGLAS CLAVE:
             } catch(e) {}
         };
 
-        // Resumen de Carga del Día vs Vendido en el Día
+        // Resumen de Carga del Día vs Vendido en el Día (SOLO 2027 DESDE 0)
         const resumenCargaVsVentaDia = useMemo(() => {
             const fDia = formCargaDia.fecha || today;
-            const cargasDelDia = (cargas || []).filter(c => (c.fecha || '') === fDia);
+            const cargasDelDia = (cargas2027 || []).filter(c => (c.fecha || '') === fDia);
             const cargado = { p1: 0, p2: 0, p3: 0 };
             cargasDelDia.forEach(c => {
                 if (c.p1 !== undefined || c.p2 !== undefined || c.p3 !== undefined) {
@@ -2990,7 +3243,7 @@ REGLAS CLAVE:
             const vendido = { p1: 0, p2: 0, p3: 0 };
             const valorVendidoPorProd = { p1: 0, p2: 0, p3: 0 };
             let valorVendido = 0;
-            const notasDelDia = ordenarPorIngreso((ventasNotas || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === fDia));
+            const notasDelDia = ordenarPorIngreso((ventasNotas2027 || []).filter(v => !v.esConsumidorFinalAuto && !v.esCuadreFirme && (v.fecha || '') === fDia));
             notasDelDia.forEach(v => {
                 (v.items || []).forEach(it => {
                     const pid = normalizarIdProducto(it);
@@ -3005,7 +3258,7 @@ REGLAS CLAVE:
             });
 
             // DEVOLUCIONES = REPOSICIÓN: el producto sale del camión pero NO se cobra (venta sin valor, $0.00)
-            const devolucionesDelDia = [...(docsDevolucion || []).filter(d => (d.fecha || '') === fDia)]
+            const devolucionesDelDia = [...(docsDevolucion2027 || []).filter(d => (d.fecha || '') === fDia)]
                 .sort((a, b) => claveOrdenIngreso(a) - claveOrdenIngreso(b));
             const repuesto = { p1: 0, p2: 0, p3: 0 };
             devolucionesDelDia.forEach(d => {
@@ -3065,7 +3318,7 @@ REGLAS CLAVE:
                 costoRepuesto: parseFloat(porProducto.reduce((a, p) => a + p.costoRepuesto, 0).toFixed(2)),
                 valorQueda: parseFloat(porProducto.reduce((a, p) => a + p.valorQueda, 0).toFixed(2))
             };
-        }, [cargas, ventasNotas, docsDevolucion, formCargaDia.fecha, today]);
+        }, [cargas2027, ventasNotas2027, docsDevolucion2027, formCargaDia.fecha, today]);
 
         // (Historial antiguo O(N²) eliminado: reemplazado por Hoja de Ruta y Listado Único Consolidado O(1))
 
@@ -3738,7 +3991,7 @@ REGLAS CLAVE:
 
         const resumenGastosSeparados = useMemo(() => {
             const fechaDiaGasto = formGastoAgil.fecha || today;
-            const listaOrdenada = [...(docsGasto || [])].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+            const listaOrdenada = [...(docsGasto2027 || [])].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
             const gastosDelDiaLista = listaOrdenada.filter(g => (g.fecha || today) === fechaDiaGasto);
             const totalGastoDelDia = parseFloat(gastosDelDiaLista.reduce((a, g) => a + (parseFloat(g.monto) || 0), 0).toFixed(2));
             const gastoTotalGeneral = parseFloat(listaOrdenada.reduce((a, g) => a + (parseFloat(g.monto) || 0), 0).toFixed(2));
@@ -3760,33 +4013,33 @@ REGLAS CLAVE:
                 gastosEnRangoLista,
                 totalGastoEnRango
             };
-        }, [docsGasto, formGastoAgil.fecha, fechaGastoDesde, fechaGastoHasta, today]);
+        }, [docsGasto2027, formGastoAgil.fecha, fechaGastoDesde, fechaGastoHasta, today]);
 
         const calculosCajaYUtilidad = useMemo(() => {
             const semInfo = obtenerSemanaDeFecha(fechaCajaDia || today);
 
-            // Función auxiliar para calcular métricas exactas en cualquier rango [desde, hasta]
+            // Función auxiliar para calcular métricas exactas en cualquier rango [desde, hasta] (SOLO 2027)
             const calcularEnRango = (desde, hasta) => {
-                const notasRango = (ventasNotas || []).filter(v => {
+                const notasRango = (ventasNotas2027 || []).filter(v => {
                     if (v.esConsumidorFinalAuto || v.esCuadreFirme) return false;
                     const f = v.fecha || today;
                     if (desde && f < desde) return false;
                     if (hasta && f > hasta) return false;
                     return true;
                 });
-                const gastosRango = (docsGasto || []).filter(g => {
+                const gastosRango = (docsGasto2027 || []).filter(g => {
                     const f = g.fecha || today;
                     if (desde && f < desde) return false;
                     if (hasta && f > hasta) return false;
                     return true;
                 });
-                const devsRango = (docsDevolucion || []).filter(d => {
+                const devsRango = (docsDevolucion2027 || []).filter(d => {
                     const f = d.fecha || today;
                     if (desde && f < desde) return false;
                     if (hasta && f > hasta) return false;
                     return true;
                 });
-                const comprasRango = (docsCompra || []).filter(c => {
+                const comprasRango = (docsCompra2027 || []).filter(c => {
                     const f = c.fecha || today;
                     if (desde && f < desde) return false;
                     if (hasta && f > hasta) return false;
@@ -5019,14 +5272,15 @@ REGLAS CLAVE:
             procesarEntradaVozRef.current = procesarEntradaVoz;
         });
 
-        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (6 PESTAÑAS ÁGILES CON VOZ IA) ──
+        // ── NAVEGACIÓN PRINCIPAL EN BARRA VERTICAL LATERAL (2027 DESDE 0 + RESUMEN 2026) ──
         const tabs = [
             { id: 'asistenteIA',  icon: 'mic',         label: '0. Voz IA en Vivo',          badge: escuchandoVoz ? '🔴 ON' : 'IA', desc: 'Dicta cargas, visitas y cobro en vivo' },
-            { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil',      badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: 'Venta + Devolución del cliente' },
-            { id: 'cargaDia',     icon: 'truck',       label: '2. Carga y Ventas Hoy',      badge: resumenCargaVsVentaDia.totalCargado > 0 ? `${resumenCargaVsVentaDia.totalRestante} u.` : `${resumenTiempoRealAdjunto.totalUnidadesVendidas} u.`, desc: 'Carga, vendido y restante en vivo' },
-            { id: 'gastos',       icon: 'receipt',     label: '3. Registrar Gastos',        desc: 'Fecha, descripción y monto' },
-            { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad del Día', badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: 'Cuánto vendí, Venta Total y Utilidad' },
-            { id: 'hojaRuta',     icon: 'map',         label: '5. Hoja de Ruta',            badge: `${hojaDeRutaData.reduce((a, r) => a + r.totalClientes, 0)}`, desc: 'Hora visita, devoluciones y venta real' }
+            { id: 'notaVenta',    icon: 'zap',         label: '1. Nota de Venta Ágil',      badge: `$${resumenTiempoRealAdjunto.totalValorCobrado.toFixed(0)}`, desc: '2027 rápido • autocompletado' },
+            { id: 'cargaDia',     icon: 'truck',       label: '2. Carga y Ventas 2027',     badge: resumenCargaVsVentaDia.totalCargado > 0 ? `${resumenCargaVsVentaDia.totalRestante} u.` : `${resumenTiempoRealAdjunto.totalUnidadesVendidas} u.`, desc: 'Carga, vendido y restante en vivo' },
+            { id: 'gastos',       icon: 'receipt',     label: '3. Registrar Gastos',        desc: 'Gastos operativos 2027' },
+            { id: 'caja',         icon: 'trending-up', label: '4. Venta y Utilidad 2027',   badge: `+$${calculosCajaYUtilidad.diario.utilidadBrutaVenta.toFixed(0)}`, desc: '2027 desde 0 • diario y fechas' },
+            { id: 'hojaRuta',     icon: 'map',         label: '5. Hoja de Ruta',            badge: `${listadoUnicoClientes.length}`, desc: 'Clientes únicos por ciudad' },
+            { id: 'resumen2026',  icon: 'archive',     label: '6. Resumen 2026',            badge: '2026', desc: 'Cierre completo año 2026' }
         ];
 
         return (
@@ -5631,13 +5885,61 @@ REGLAS CLAVE:
                                                 </button>
                                             )}
                                         </div>
-                                        <input
-                                            type="text"
-                                            placeholder="Nombre del cliente o Consumidor Final..."
-                                            value={formNota.cliente}
-                                            onChange={(e) => setFormNota(prev => ({ ...prev, cliente: e.target.value }))}
-                                            className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-[#075E54] focus:bg-white outline-none"
-                                        />
+                                        <div className="relative">
+                                            <input
+                                                type="text"
+                                                placeholder="Empieza a escribir el cliente (autocompleta al instante)..."
+                                                value={formNota.cliente}
+                                                onFocus={() => setMostrarSugerenciasCliente(true)}
+                                                onBlur={() => setTimeout(() => setMostrarSugerenciasCliente(false), 180)}
+                                                onChange={(e) => {
+                                                    setFormNota(prev => ({ ...prev, cliente: e.target.value, ruteroClienteId: null }));
+                                                    setMostrarSugerenciasCliente(true);
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    if ((e.key === 'Enter' || e.key === 'Tab') && mostrarSugerenciasCliente && sugerenciasPredictivasNota.length > 0) {
+                                                        e.preventDefault();
+                                                        seleccionarClientePredictivo(sugerenciasPredictivasNota[0], false);
+                                                    }
+                                                }}
+                                                className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-[#075E54] focus:bg-white outline-none"
+                                            />
+                                            {/* Desplegable Predictivo Instantáneo de Clientes Probables */}
+                                            {mostrarSugerenciasCliente && sugerenciasPredictivasNota.length > 0 && (
+                                                <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-2xl border-2 border-[#075E54] shadow-2xl overflow-hidden divide-y divide-slate-100 fade-in">
+                                                    {sugerenciasPredictivasNota.map((cli, idxS) => (
+                                                        <div key={cli.id + '_' + idxS} className={`px-3 py-2 flex items-center justify-between gap-2 ${idxS === 0 ? 'bg-emerald-50/80' : 'hover:bg-slate-50'}`}>
+                                                            <button
+                                                                type="button"
+                                                                onMouseDown={(e) => { e.preventDefault(); seleccionarClientePredictivo(cli, false); }}
+                                                                className="flex-1 text-left min-w-0"
+                                                            >
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    {idxS === 0 && <span className="px-1.5 py-0.5 rounded bg-[#075E54] text-white text-[9px] font-black uppercase">Probable</span>}
+                                                                    <span className="font-black text-sm text-slate-900 truncate">{cli.nombre}</span>
+                                                                    <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black">{cli.datos || cli.rutaDia}</span>
+                                                                </div>
+                                                                {cli.semanasConCompra > 0 && (
+                                                                    <span className="text-[10px] font-bold text-slate-500 block">
+                                                                        Ideal: {cli.ventaIdealProd.p1} de 165g • {cli.ventaIdealProd.p2} de 340g • {cli.ventaIdealProd.p3} de 1/2L (~${cli.ventaIdealMonto.toFixed(2)})
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                            {cli.semanasConCompra > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onMouseDown={(e) => { e.preventDefault(); seleccionarClientePredictivo(cli, true); }}
+                                                                    className="px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[10px] uppercase shrink-0 shadow-xs"
+                                                                    title="Elegir cliente y cargar su Venta Ideal en 1 toque"
+                                                                >
+                                                                    ⚡ +Ideal
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
                                         {/* Sugerencia Automática de Venta Ideal (Anti-Caducados) memoizada para 0ms de lag */}
                                         {clienteSugeridoNota && (
                                             <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
@@ -5709,30 +6011,44 @@ REGLAS CLAVE:
                                                             </div>
                                                         </div>
 
-                                                        {/* Cantidad con números grandes (- / input / +) */}
-                                                        <div className="flex items-center gap-1.5">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => cambiarCantidadNota(item.id, -1)}
-                                                                className="w-11 h-12 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-slate-300 font-black text-2xl flex items-center justify-center active:scale-95"
-                                                            >
-                                                                -
-                                                            </button>
-                                                            <input
-                                                                type="number"
-                                                                inputMode="numeric"
-                                                                value={q === 0 ? '' : q}
-                                                                placeholder="0"
-                                                                onChange={(e) => fijarCantidadNota(item.id, e.target.value)}
-                                                                className="w-24 sm:w-28 h-12 text-center text-2xl sm:text-3xl font-black bg-white border-2 border-slate-400 rounded-xl focus:border-[#075E54] outline-none"
-                                                            />
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => cambiarCantidadNota(item.id, 1)}
-                                                                className={`w-11 h-12 rounded-xl font-black text-2xl flex items-center justify-center active:scale-95 shadow ${prodStyle.btnPlusCls}`}
-                                                            >
-                                                                +
-                                                            </button>
+                                                        {/* Cantidad con números grandes (- / input / +) + toques rápidos +5/+10/+20 */}
+                                                        <div className="flex flex-col items-center gap-1">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => cambiarCantidadNota(item.id, -1)}
+                                                                    className="w-11 h-12 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border-2 border-slate-300 font-black text-2xl flex items-center justify-center active:scale-95"
+                                                                >
+                                                                    -
+                                                                </button>
+                                                                <input
+                                                                    type="number"
+                                                                    inputMode="numeric"
+                                                                    value={q === 0 ? '' : q}
+                                                                    placeholder="0"
+                                                                    onChange={(e) => fijarCantidadNota(item.id, e.target.value)}
+                                                                    className="w-24 sm:w-28 h-12 text-center text-2xl sm:text-3xl font-black bg-white border-2 border-slate-400 rounded-xl focus:border-[#075E54] outline-none"
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => cambiarCantidadNota(item.id, 1)}
+                                                                    className={`w-11 h-12 rounded-xl font-black text-2xl flex items-center justify-center active:scale-95 shadow ${prodStyle.btnPlusCls}`}
+                                                                >
+                                                                    +
+                                                                </button>
+                                                            </div>
+                                                            <div className="flex items-center gap-1">
+                                                                {[5, 10, 20].map(paso => (
+                                                                    <button
+                                                                        key={paso}
+                                                                        type="button"
+                                                                        onClick={() => cambiarCantidadNota(item.id, paso)}
+                                                                        className="px-2 py-0.5 rounded-lg bg-white hover:bg-emerald-100 border border-slate-300 text-[11px] font-black text-slate-700 active:scale-95"
+                                                                    >
+                                                                        +{paso}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
                                                         </div>
 
                                                         {/* Subtotal del ítem */}
@@ -6408,6 +6724,126 @@ REGLAS CLAVE:
                     )}
 
                     {/* ═══════════════════════════════════════════════════════════════════════════
+                        PESTAÑA 6: RESUMEN COMPLETO DEL AÑO 2026 (ARCHIVO ANUAL EN UNA ÚNICA PESTAÑA)
+                    ═══════════════════════════════════════════════════════════════════════════ */}
+                    {activeTab === 'resumen2026' && resumen2026Data && (
+                        <div className="max-w-5xl mx-auto space-y-4 fade-in">
+                            <div className="bg-slate-900 text-white rounded-3xl p-4 sm:p-5 shadow-xl space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 block">
+                                            📦 ARCHIVO HISTÓRICO CONSOLIDADO • CIERRE ANUAL
+                                        </span>
+                                        <h2 className="text-lg sm:text-2xl font-black uppercase">
+                                            Resumen Completo Año 2026
+                                        </h2>
+                                        <p className="text-xs font-bold text-slate-300 mt-0.5">
+                                            Todo el movimiento de 2026 resguardado aquí. Las pestañas operativas arrancan 2027 desde $0.00 para máxima agilidad.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={exportarResumen2026Excel}
+                                        className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-lg"
+                                    >
+                                        📥 Exportar Cierre 2026 (Excel)
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    <div className="bg-white/10 rounded-2xl p-3 border border-white/15">
+                                        <span className="text-[10px] font-black uppercase text-emerald-300 block">Venta Total 2026</span>
+                                        <span className="text-xl sm:text-2xl font-black text-[#25D366]">${resumen2026Data.ventaTotal.toFixed(2)}</span>
+                                        <span className="text-[11px] font-bold text-slate-300 block">{resumen2026Data.totalNotas} notas • {resumen2026Data.unidadesTotal} u.</span>
+                                    </div>
+                                    <div className="bg-white/10 rounded-2xl p-3 border border-white/15">
+                                        <span className="text-[10px] font-black uppercase text-sky-300 block">Utilidad Bruta 2026</span>
+                                        <span className="text-xl sm:text-2xl font-black text-sky-300">${resumen2026Data.utilidadBruta.toFixed(2)}</span>
+                                        <span className="text-[11px] font-bold text-slate-300 block">Costo: ${resumen2026Data.costoTotal.toFixed(2)}</span>
+                                    </div>
+                                    <div className="bg-white/10 rounded-2xl p-3 border border-white/15">
+                                        <span className="text-[10px] font-black uppercase text-rose-300 block">Gastos + Devoluciones</span>
+                                        <span className="text-xl sm:text-2xl font-black text-rose-300">${(resumen2026Data.gastosTotal + resumen2026Data.devCostoTotal).toFixed(2)}</span>
+                                        <span className="text-[11px] font-bold text-slate-300 block">G: ${resumen2026Data.gastosTotal.toFixed(2)} • D: ${resumen2026Data.devCostoTotal.toFixed(2)} ({resumen2026Data.devUnidsTotal} u.)</span>
+                                    </div>
+                                    <div className="bg-emerald-600/30 rounded-2xl p-3 border border-emerald-400/50">
+                                        <span className="text-[10px] font-black uppercase text-emerald-200 block">Utilidad Neta Real 2026</span>
+                                        <span className="text-xl sm:text-2xl font-black text-white">${resumen2026Data.utilidadNeta.toFixed(2)}</span>
+                                        <span className="text-[11px] font-bold text-emerald-100 block">Facturas compra: ${resumen2026Data.comprasTotal.toFixed(2)}</span>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2 text-xs font-black">
+                                    <span className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200">🥛 Vaso 165g: {resumen2026Data.prodTot.p1} u.</span>
+                                    <span className="px-3 py-1 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-200">🥤 Vaso 340g: {resumen2026Data.prodTot.p2} u.</span>
+                                    <span className="px-3 py-1 rounded-xl bg-purple-500/20 border border-purple-400/30 text-purple-200">🍶 Botella 1/2L: {resumen2026Data.prodTot.p3} u.</span>
+                                </div>
+                            </div>
+
+                            {/* Mes a Mes 2026 */}
+                            <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
+                                <div className="p-3.5 bg-slate-50 border-b border-slate-200">
+                                    <h3 className="text-sm font-black uppercase text-slate-800">📅 Desglose Mes a Mes 2026</h3>
+                                </div>
+                                {resumen2026Data.listaMeses.length === 0 ? (
+                                    <div className="p-6 text-center text-xs font-bold text-slate-400">No hay registros en 2026.</div>
+                                ) : (
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-xs text-left">
+                                            <thead className="bg-slate-100 text-slate-600 uppercase font-black text-[10px]">
+                                                <tr>
+                                                    <th className="px-3 py-2.5">Mes</th>
+                                                    <th className="px-3 py-2.5 text-right">Visitas</th>
+                                                    <th className="px-3 py-2.5 text-right">Unidades</th>
+                                                    <th className="px-3 py-2.5 text-right">Venta ($)</th>
+                                                    <th className="px-3 py-2.5 text-right">Gastos ($)</th>
+                                                    <th className="px-3 py-2.5 text-right">Dev. ($)</th>
+                                                    <th className="px-3 py-2.5 text-right">Utilidad Neta</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100 font-bold">
+                                                {resumen2026Data.listaMeses.map(m => (
+                                                    <tr key={m.ym} className="hover:bg-slate-50">
+                                                        <td className="px-3 py-2 font-black text-slate-900">{m.nombre}</td>
+                                                        <td className="px-3 py-2 text-right">{m.visitas}</td>
+                                                        <td className="px-3 py-2 text-right">{m.unidades}</td>
+                                                        <td className="px-3 py-2 text-right text-emerald-700 font-black">${m.venta.toFixed(2)}</td>
+                                                        <td className="px-3 py-2 text-right text-rose-600">${m.gastos.toFixed(2)}</td>
+                                                        <td className="px-3 py-2 text-right text-amber-700">${m.devoluciones.toFixed(2)}</td>
+                                                        <td className={`px-3 py-2 text-right font-black ${m.utilidadNeta >= 0 ? 'text-teal-700' : 'text-rose-700'}`}>${m.utilidadNeta.toFixed(2)}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Top Clientes Consolidados 2026 */}
+                            <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-md overflow-hidden">
+                                <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                                    <h3 className="text-sm font-black uppercase text-slate-800">🏆 Clientes Principales 2026 (Agrupados por Ciudad)</h3>
+                                    <span className="text-[11px] font-bold text-slate-500">Top {resumen2026Data.topClientes.length}</span>
+                                </div>
+                                <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto custom-scrollbar">
+                                    {resumen2026Data.topClientes.map((c, i) => (
+                                        <div key={c.key} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                                            <div className="min-w-0">
+                                                <span className="font-black text-slate-900">#{i + 1} {c.nombre}</span>
+                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">{c.ciudad}</span>
+                                            </div>
+                                            <div className="text-right shrink-0 font-black">
+                                                <span className="text-emerald-700">${c.monto.toFixed(2)}</span>
+                                                <span className="text-slate-400 text-[10px] ml-1.5">({c.unidades} u. • {c.visitas} vis.)</span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ═══════════════════════════════════════════════════════════════════════════
                         PESTAÑA 5: HOJA DE RUTA GENERAL ÚNICA (RUTERO FIJO EDITABLE + MEDIA DE COMPRA SEMANAL)
                     ═══════════════════════════════════════════════════════════════════════════ */}
                     {activeTab === 'hojaRuta' && (
@@ -6496,6 +6932,44 @@ REGLAS CLAVE:
                                     />
                                 </div>
                             </div>
+
+                            {/* Agrupador Inteligente de Nombres Similares por Ciudad (escoge 1 solo nombre oficial) */}
+                            {duplicadosSimilaresPorCiudad.length > 0 && (
+                                <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 shadow-md space-y-2.5">
+                                    <div>
+                                        <span className="text-[10px] font-black uppercase text-amber-800 block">
+                                            🧹 SIMILARES DETECTADOS EN LA MISMA CIUDAD / RUTA ({duplicadosSimilaresPorCiudad.length})
+                                        </span>
+                                        <p className="text-xs font-bold text-amber-950">
+                                            Toca el nombre oficial que deseas conservar como único (el historial de ambos se unifica automáticamente):
+                                        </p>
+                                    </div>
+                                    <div className="space-y-2">
+                                        {duplicadosSimilaresPorCiudad.map((par, idxP) => (
+                                            <div key={par.a.id + '_' + par.b.id + '_' + idxP} className="p-2.5 rounded-2xl bg-white border border-amber-300 flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-[11px] font-black text-slate-500 uppercase">{par.rutaDia}</span>
+                                                <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => unificarParClientesEnRuta(par.rutaId, par.a, par.b)}
+                                                        className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs shadow-xs"
+                                                    >
+                                                        ✓ Dejar "{par.a.nombre}"
+                                                    </button>
+                                                    <span className="text-[11px] font-black text-slate-400">o</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => unificarParClientesEnRuta(par.rutaId, par.b, par.a)}
+                                                        className="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-black text-xs shadow-xs"
+                                                    >
+                                                        ✓ Dejar "{par.b.nombre}"
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* VISTA UN SOLO LISTADO CONSOLIDADO DE TODOS LOS CLIENTES */}
                             {vistaHojaRuta === 'unico' && (
