@@ -301,25 +301,54 @@
         'Méndez', 'Patuca', 'Tayuza', 'Logroño', 'Huambi'
     ];
 
-    // ── RUTERO FIJO OFICIAL DE DOMINGO (GIRÓN / YUNGUILLA) EN ORDEN EXACTO DE VISITA ──
+    // ── RUTERO FIJO DEFINITIVO DE DOMINGO (YUNGUILLA / GIRÓN) EN ORDEN EXACTO DE VISITA ──
+    const RUTERO_DOMINGO_DEF_VERSION = '2027-01-01-domingo-def-v1';
     const RUTERO_FIJO_DOMINGO_DEFAULT = [
-        { id: 'dom_01', nombre: 'La Victoria - Bertha Japón', telefono: '', datos: 'La Victoria', aliases: ['Bertha Japon', 'La Victoria Bertha Japon'] },
-        { id: 'dom_02', nombre: 'Gasolinera Ultra - Oswaldo Guamán', telefono: '', datos: 'Gasolinera Ultra', aliases: ['Oswaldo Guaman', 'Gasolinera Ultra'] },
-        { id: 'dom_03', nombre: 'Girón 1 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 1'] },
-        { id: 'dom_04', nombre: 'Girón 2 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 2'] },
-        { id: 'dom_05', nombre: 'Girón 3 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 3'] },
-        { id: 'dom_06', nombre: 'Girón 4 Vía Principal', telefono: '', datos: 'Vía Principal', aliases: ['Giron 4'] },
-        { id: 'dom_07', nombre: 'Panadería Kprichos', telefono: '', datos: 'Girón', aliases: ['Kprichos', 'Caprichos', 'Panaderia Caprichos'] },
-        { id: 'dom_08', nombre: 'Panadería Krocantito', telefono: '', datos: 'Girón', aliases: ['Krocantito', 'Crocantito', 'Panaderia Crocantito'] },
-        { id: 'dom_09', nombre: 'Market Parque Central Girón', telefono: '', datos: 'Parque Central Girón', aliases: ['Parque Central Giron', 'Market Parque Central'] },
-        { id: 'dom_10', nombre: 'Sr. Taxi Girón', telefono: '', datos: 'Girón', aliases: ['Taxi Giron', 'Sr Taxi'] },
-        { id: 'dom_11', nombre: 'Ruta 59', telefono: '', datos: '', aliases: ['Ruta 59'] },
-        { id: 'dom_12', nombre: 'Panadería Lentag', telefono: '', datos: 'Lentag', aliases: ['Lentag'] },
-        { id: 'dom_13', nombre: 'Bertha Tienda Esquina Unión', telefono: '', datos: 'La Unión', aliases: ['Bertha Esquina Union', 'Bertha Union'] },
-        { id: 'dom_14', nombre: 'Panadería Carlos Durán La Unión', telefono: '', datos: 'La Unión', aliases: ['Carlos Duran', 'Panaderia Carlos Duran'] },
-        { id: 'dom_15', nombre: 'Comercial Beltrán', telefono: '', datos: 'La Unión / Yunguilla', aliases: ['Beltran', 'Comercial Beltran'] },
-        { id: 'dom_16', nombre: 'Bertha Chacha', telefono: '', datos: '', aliases: ['Bertha Chacha'] },
-        { id: 'dom_17', nombre: 'Bolívar Suqui', telefono: '', datos: '', aliases: ['Bolivar Suqui', 'Suqui'] }
+        { id: 'dom_01', nombre: 'Berta Japón', telefono: '', datos: 'La Victoria', aliases: ['Bertha Japon', 'La Victoria - Bertha Japón', 'La Victoria Bertha Japon', 'Berta Japon'], sugeridoManual: { p1: 40, p2: 10, p3: 0 } },
+        { id: 'dom_02', nombre: 'Osvaldo Guamán', telefono: '', datos: 'Gasolinera Ultra', aliases: ['Oswaldo Guaman', 'Gasolinera Ultra - Oswaldo Guamán', 'Gasolinera Ultra', 'Osvaldo Guaman'], sugeridoManual: { p1: 10, p2: 6, p3: 0 } },
+        { id: 'dom_03', nombre: 'Girón cliente 1', telefono: '', datos: 'Girón - Vía Principal', aliases: ['Giron 1', 'Girón 1 Vía Principal', 'Giron cliente 1'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'dom_04', nombre: 'ASOCOMCH', telefono: '', datos: 'Girón - Vía Principal', aliases: ['ASOCOMCH', 'Girón 2', 'Giron 2', 'Girón 2 Vía Principal', 'Girón cliente 2', 'Giron cliente 2'], sugeridoManual: { p1: 15, p2: 3, p3: 0 } },
+        { id: 'dom_05', nombre: 'Don Luchito', telefono: '', datos: 'Girón - Vía Principal', aliases: ['Don Luchito', 'Luchito', 'Girón 3', 'Giron 3', 'Girón 3 Vía Principal', 'Girón cliente 3', 'Giron cliente 3'], sugeridoManual: { p1: 15, p2: 3, p3: 0 } },
+        { id: 'dom_06', nombre: 'Girón cliente 4', telefono: '', datos: 'Girón - Vía Principal', aliases: ['Giron 4', 'Girón 4 Vía Principal', 'Giron cliente 4'], sugeridoManual: { p1: 15, p2: 5, p3: 0 } },
+        { id: 'dom_07', nombre: 'Mayra Haya', telefono: '', datos: 'Girón', aliases: ['Mayra Haya', 'Mayra'], sugeridoManual: { p1: 50, p2: 10, p3: 0 } },
+        { id: 'dom_08', nombre: 'Panadería Crocantito', telefono: '', datos: 'Girón', aliases: ['Krocantito', 'Crocantito', 'Panaderia Crocantito', 'Panadería Krocantito'], sugeridoManual: { p1: 19, p2: 3, p3: 0 } },
+        { id: 'dom_09', nombre: 'Panadería Parque de Girón', telefono: '', datos: 'Parque Central Girón', aliases: ['Parque Central Giron', 'Market Parque Central', 'Market Parque Central Girón', 'Parque de Giron', 'Panaderia Parque de Giron'], sugeridoManual: { p1: 30, p2: 10, p3: 0 } },
+        { id: 'dom_10', nombre: 'Tienda Sebastián', telefono: '', datos: 'Girón', aliases: ['Tienda Sebastian', 'Sebastian'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'dom_11', nombre: 'Tienda Churonita Virgen del Cisne', telefono: '', datos: 'Girón', aliases: ['Churonita', 'Virgen del Cisne', 'Tienda Churonita'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'dom_12', nombre: 'Cliente adicional', telefono: '', datos: 'Girón', aliases: ['Cliente adicional'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'dom_13', nombre: 'Ruta 59', telefono: '', datos: 'Yungüilla', aliases: ['Ruta 59'], sugeridoManual: { p1: 20, p2: 10, p3: 10 } },
+        { id: 'dom_14', nombre: 'Panadería Lentac', telefono: '', datos: 'Lentac', aliases: ['Lentag', 'Lentac', 'Panadería Lentag', 'Panaderia Lentac'], sugeridoManual: { p1: 20, p2: 5, p3: 0 } },
+        { id: 'dom_15', nombre: 'Don Bolívar Suki', telefono: '', datos: 'Yungüilla / Santa Isabel', aliases: ['Bolivar Suqui', 'Bolívar Suqui', 'Suqui', 'Suki', 'Don Bolivar Suki'], sugeridoManual: { p1: 600, p2: 300, p3: 30 } },
+        { id: 'dom_16', nombre: 'Berta Pesantes', telefono: '', datos: 'La Unión', aliases: ['Bertha Pesantes', 'Bertha Tienda Esquina Unión', 'Bertha Esquina Union', 'Bertha Union'], sugeridoManual: { p1: 40, p2: 10, p3: 0 } },
+        { id: 'dom_17', nombre: 'Carlos Durán', telefono: '', datos: 'La Unión', aliases: ['Carlos Duran', 'Panaderia Carlos Duran', 'Panadería Carlos Durán La Unión'], sugeridoManual: { p1: 50, p2: 10, p3: 0 } },
+        { id: 'dom_18', nombre: 'Comercial Beltrán', telefono: '', datos: 'La Unión / Yunguilla', aliases: ['Beltran', 'Comercial Beltran'], sugeridoManual: { p1: 20, p2: 3, p3: 0 } },
+        { id: 'dom_19', nombre: 'Berta Chacha', telefono: '', datos: 'La Unión', aliases: ['Bertha Chacha', 'Berta Chacha'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } }
+    ];
+
+    // ── RUTERO FIJO DEFINITIVO DE LUNES (CAÑAR → ALAUSÍ) EN ORDEN EXACTO DE VISITA ──
+    const RUTERO_LUNES_DEF_VERSION = '2027-01-01-lunes-def-v1';
+    const RUTERO_FIJO_LUNES_DEFAULT = [
+        { id: 'lun_01', nombre: 'El Sabor Ambateño (Cañar)', telefono: '', datos: 'Cañar', aliases: ['El Sabor Ambateño', 'El Sabor Ambateno', 'Sabor Ambateño'], sugeridoManual: { p1: 20, p2: 3, p3: 0 } },
+        { id: 'lun_02', nombre: 'Sabor y Tradición', telefono: '', datos: 'Cañar', aliases: ['Sabor y Tradicion'], sugeridoManual: { p1: 30, p2: 5, p3: 0 } },
+        { id: 'lun_03', nombre: 'Gusto y Tradición', telefono: '', datos: 'Cañar', aliases: ['Gusto y Tradicion'], sugeridoManual: { p1: 20, p2: 0, p3: 0 } },
+        { id: 'lun_04', nombre: 'Donofrio', telefono: '', datos: 'Cañar', aliases: ['Donofrio', 'D\'Onofrio'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'lun_05', nombre: 'San Clemente', telefono: '', datos: 'Cañar', aliases: ['San Clemente'], sugeridoManual: { p1: 20, p2: 3, p3: 0 } },
+        { id: 'lun_06', nombre: 'Jorge Yagüel', telefono: '', datos: 'Cañar', aliases: ['Jorge Yaguel', 'Jorge Yagüel'], sugeridoManual: { p1: 25, p2: 5, p3: 0 } },
+        { id: 'lun_07', nombre: 'PANADERIA KANELA', telefono: '', datos: 'Cañar', aliases: ['PANADERIA KANELA', 'Panaderia Kanela', 'Kanela', 'Esquina del Sabor', 'Esquina del Sabor (Panadería Esquina)', 'Panadería Esquina', 'Panaderia Esquina'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'lun_08', nombre: 'María Crístel', telefono: '', datos: '', aliases: ['Maria Cristel', 'María Cristel'], sugeridoManual: { p1: 30, p2: 0, p3: 0 } },
+        { id: 'lun_09', nombre: 'La Castellana', telefono: '', datos: '', aliases: ['La Castellana'], sugeridoManual: { p1: 20, p2: 8, p3: 0 } },
+        { id: 'lun_10', nombre: 'Comercial Jorge Cabrera', telefono: '', datos: '', aliases: ['Comercial Jorge Cabrera', 'Jorge Cabrera'], sugeridoManual: { p1: 70, p2: 20, p3: 5 } },
+        { id: 'lun_11', nombre: 'Cliente adicional (Comercial Jorge Cabrera)', telefono: '', datos: '', aliases: ['Cliente adicional (Comercial Jorge Cabrera)'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'lun_12', nombre: 'Tienda Mairita', telefono: '', datos: '', aliases: ['Tienda Mairita', 'Mairita'], sugeridoManual: { p1: 15, p2: 0, p3: 0 } },
+        { id: 'lun_13', nombre: 'Panadería Tenesaca', telefono: '', datos: '', aliases: ['Panaderia Tenesaca', 'Tenesaca'], sugeridoManual: { p1: 30, p2: 20, p3: 10 } },
+        { id: 'lun_14', nombre: 'Panadería Deguste', telefono: '', datos: '', aliases: ['Panaderia Deguste', 'Deguste'], sugeridoManual: { p1: 49, p2: 20, p3: 12 } },
+        { id: 'lun_15', nombre: 'Panadería Beltrán', telefono: '', datos: '', aliases: ['Panaderia Beltran', 'Panadería Beltrán'], sugeridoManual: { p1: 20, p2: 5, p3: 0 } },
+        { id: 'lun_16', nombre: 'Rebeca Jara', telefono: '', datos: '', aliases: ['Rebeca Jara'], sugeridoManual: { p1: 150, p2: 58, p3: 0 } },
+        { id: 'lun_17', nombre: 'Panadería J y R', telefono: '', datos: '', aliases: ['Panaderia J y R', 'J y R', 'Panadería JyR'], sugeridoManual: { p1: 20, p2: 5, p3: 0 } },
+        { id: 'lun_18', nombre: 'Panadería Guaraca', telefono: '', datos: '', aliases: ['Panaderia Guaraca', 'Guaraca'], sugeridoManual: { p1: 80, p2: 20, p3: 10 } },
+        { id: 'lun_19', nombre: 'Panadería Nuestro Pan', telefono: '', datos: '', aliases: ['Panaderia Nuestro Pan', 'Nuestro Pan'], sugeridoManual: { p1: 100, p2: 20, p3: 10 } },
+        { id: 'lun_20', nombre: 'Panadería de Guasuntos', telefono: '', datos: 'Guasuntos', aliases: ['Panaderia de Guasuntos', 'Guasuntos', 'Panadería Guasuntos'], sugeridoManual: { p1: 20, p2: 5, p3: 0 } },
+        { id: 'lun_21', nombre: 'Panadería de Carlos Azogue en Chunchi', telefono: '', datos: 'Chunchi', aliases: ['Panaderia de Carlos Azogue', 'Carlos Azogue', 'Panadería Carlos Azogue'], sugeridoManual: { p1: 50, p2: 10, p3: 5 } }
     ];
 
     // Índice ultrarrápido con caché O(1) para evitar cálculos repetidos de Levenshtein
@@ -1817,7 +1846,42 @@ MODO SIN LÍMITES:
         const [ruterosFijos, setRuterosFijos] = useState(() => {
             try {
                 const s = localStorage.getItem('austropolaca_ruteros_v1');
-                if (s) return JSON.parse(s);
+                const parsed = s ? JSON.parse(s) : {};
+                let changed = false;
+                const next = { ...parsed };
+                let pm = null;
+                const loadPm = () => {
+                    if (pm === null) {
+                        try { pm = JSON.parse(localStorage.getItem('austropolaca_pedido_total_manual_v1') || '{}'); } catch(e) { pm = {}; }
+                    }
+                    return pm;
+                };
+                if (localStorage.getItem('austropolaca_rutero_dom_ver') !== RUTERO_DOMINGO_DEF_VERSION) {
+                    next.domingo_yunguilla = RUTERO_FIJO_DOMINGO_DEFAULT;
+                    changed = true;
+                    try {
+                        localStorage.setItem('austropolaca_rutero_dom_ver', RUTERO_DOMINGO_DEF_VERSION);
+                        const pmObj = loadPm();
+                        if (pmObj && pmObj.domingo_yunguilla) delete pmObj.domingo_yunguilla;
+                    } catch(e) {}
+                }
+                if (localStorage.getItem('austropolaca_rutero_lun_ver') !== RUTERO_LUNES_DEF_VERSION) {
+                    next.lunes_alausi = RUTERO_FIJO_LUNES_DEFAULT;
+                    changed = true;
+                    try {
+                        localStorage.setItem('austropolaca_rutero_lun_ver', RUTERO_LUNES_DEF_VERSION);
+                        const pmObj = loadPm();
+                        if (pmObj && pmObj.lunes_alausi) delete pmObj.lunes_alausi;
+                    } catch(e) {}
+                }
+                if (changed) {
+                    try {
+                        localStorage.setItem('austropolaca_ruteros_v1', JSON.stringify(next));
+                        if (pm !== null) localStorage.setItem('austropolaca_pedido_total_manual_v1', JSON.stringify(pm));
+                    } catch(e) {}
+                    return next;
+                }
+                return parsed;
             } catch(e) {}
             return {};
         });
@@ -2109,11 +2173,47 @@ MODO SIN LÍMITES:
                     FB.onSnapshot(col('ruterosFijos'), s => {
                         const mapa = {};
                         const excluidosMapa = {};
+                        let domData = null;
+                        let lunData = null;
                         s.docs.forEach(d => {
                             const data = d.data();
+                            if (d.id === 'domingo_yunguilla') domData = data;
+                            if (d.id === 'lunes_alausi') lunData = data;
                             if (Array.isArray(data.clientes)) mapa[d.id] = data.clientes;
                             if (Array.isArray(data.excluidos)) excluidosMapa[d.id] = data.excluidos;
                         });
+                        // Migración única idempotente: aplicar rutero definitivo de Domingo (Yungüilla) si aún no tiene esta versión en Firestore
+                        if (!domData || domData.ruteroVersion !== RUTERO_DOMINGO_DEF_VERSION) {
+                            mapa['domingo_yunguilla'] = RUTERO_FIJO_DOMINGO_DEFAULT;
+                            excluidosMapa['domingo_yunguilla'] = [];
+                            try {
+                                localStorage.setItem('austropolaca_rutero_dom_ver', RUTERO_DOMINGO_DEF_VERSION);
+                                const domRef = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', 'domingo_yunguilla');
+                                FB.setDoc(domRef, {
+                                    rutaId: 'domingo_yunguilla',
+                                    clientes: RUTERO_FIJO_DOMINGO_DEFAULT,
+                                    excluidos: [],
+                                    ruteroVersion: RUTERO_DOMINGO_DEF_VERSION,
+                                    updatedAt: new Date().toISOString()
+                                }, { merge: true }).catch(err => console.error('Error migrando rutero domingo:', err));
+                            } catch(e) {}
+                        }
+                        // Migración única idempotente: aplicar rutero definitivo de Lunes (Cañar → Alausí) si aún no tiene esta versión en Firestore
+                        if (!lunData || lunData.ruteroVersion !== RUTERO_LUNES_DEF_VERSION) {
+                            mapa['lunes_alausi'] = RUTERO_FIJO_LUNES_DEFAULT;
+                            excluidosMapa['lunes_alausi'] = [];
+                            try {
+                                localStorage.setItem('austropolaca_rutero_lun_ver', RUTERO_LUNES_DEF_VERSION);
+                                const lunRef = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', 'lunes_alausi');
+                                FB.setDoc(lunRef, {
+                                    rutaId: 'lunes_alausi',
+                                    clientes: RUTERO_FIJO_LUNES_DEFAULT,
+                                    excluidos: [],
+                                    ruteroVersion: RUTERO_LUNES_DEF_VERSION,
+                                    updatedAt: new Date().toISOString()
+                                }, { merge: true }).catch(err => console.error('Error migrando rutero lunes:', err));
+                            } catch(e) {}
+                        }
                         if (Object.keys(mapa).length > 0) {
                             setRuterosFijos(prev => {
                                 const merged = { ...prev, ...mapa };
@@ -2945,6 +3045,8 @@ MODO SIN LÍMITES:
                     listaBase = ruterosFijos[rid].map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
                 } else if (rid === 'domingo_yunguilla') {
                     listaBase = RUTERO_FIJO_DOMINGO_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
+                } else if (rid === 'lunes_alausi') {
+                    listaBase = RUTERO_FIJO_LUNES_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
                 }
                 // Si es Lunes y había clientes guardados en el antiguo rutero de Martes, fusionarlos por coincidencia
                 if (rid === 'lunes_alausi' && Array.isArray(ruterosFijos['martes_canar'])) {
