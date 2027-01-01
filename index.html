@@ -351,6 +351,63 @@
         { id: 'lun_21', nombre: 'Panadería de Carlos Azogue en Chunchi', telefono: '', datos: 'Chunchi', aliases: ['Panaderia de Carlos Azogue', 'Carlos Azogue', 'Panadería Carlos Azogue'], sugeridoManual: { p1: 50, p2: 10, p3: 5 } }
     ];
 
+    // ── RUTERO FIJO DEFINITIVO DE ORIENTE: MIÉRCOLES (DÍA 1) + JUEVES (DÍA 2) EN ORDEN EXACTO DE VISITA ──
+    const RUTERO_ORIENTE_DEF_VERSION = '2027-01-01-oriente-def-v1';
+    const RUTERO_FIJO_MIERCOLES_DEFAULT = [
+        { id: 'mie_01', nombre: 'Gasolinera Plan de Milagro', telefono: '', datos: 'Mié • Plan de Milagro', aliases: ['Gasolinera Plan de Milagro', 'Plan de Milagro Gasolinera', 'Plan de Milagro'], sugeridoManual: { p1: 6, p2: 3, p3: 0 } },
+        { id: 'mie_02', nombre: 'Indanza', telefono: '', datos: 'Mié • Indanza', aliases: ['Indanza', 'Guindanza'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'mie_03', nombre: 'Tienda Boquito', telefono: '', datos: 'Mié • Indanza', aliases: ['Tienda Boquito', 'Boquito'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'mie_04', nombre: 'Market Gina', telefono: '', datos: 'Mié • Vía San Juan Bosco', aliases: ['Market Gina', 'Gina'], sugeridoManual: { p1: 10, p2: 5, p3: 0 } },
+        { id: 'mie_05', nombre: 'Panadería San Juan Bosco', telefono: '', datos: 'Mié • San Juan Bosco', aliases: ['Panaderia San Juan Bosco', 'Panadería San Juan Bosco'], sugeridoManual: { p1: 30, p2: 5, p3: 0 } },
+        { id: 'mie_06', nombre: 'Tienda Esquina San Juan Bosco', telefono: '', datos: 'Mié • San Juan Bosco', aliases: ['Tienda Esquina San Juan Bosco', 'Esquina San Juan Bosco'], sugeridoManual: { p1: 10, p2: 5, p3: 5 } },
+        { id: 'mie_07', nombre: 'Market Esquina Parque', telefono: '', datos: 'Mié • San Juan Bosco', aliases: ['Market Esquina Parque', 'Esquina Parque San Juan Bosco'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'mie_08', nombre: 'Market San Juan Bosco 2', telefono: '', datos: 'Mié • San Juan Bosco', aliases: ['Market San Juan Bosco 2', 'San Juan Bosco 2'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'mie_09', nombre: 'Vía San Juan Bosco Gualaquiza', telefono: '', datos: 'Mié • Vía Gualaquiza', aliases: ['Via San Juan Bosco Gualaquiza', 'Vía San Juan Bosco - Gualaquiza'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'mie_10', nombre: 'Los Trigales', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Los Trigales', 'Trigales'], sugeridoManual: { p1: 150, p2: 40, p3: 10 } },
+        { id: 'mie_11', nombre: 'Pastipan', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Pastipan', 'Pasti Pan'], sugeridoManual: { p1: 130, p2: 15, p3: 5 } },
+        { id: 'mie_12', nombre: 'Espiga Pan', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Espiga Pan', 'Espigapan'], sugeridoManual: { p1: 60, p2: 10, p3: 0 } },
+        { id: 'mie_13', nombre: 'El Tradicional', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['El Tradicional', 'Tradicional'], sugeridoManual: { p1: 70, p2: 15, p3: 5 } },
+        { id: 'mie_14', nombre: 'Gualapan', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Gualapan', 'Guala Pan'], sugeridoManual: { p1: 40, p2: 20, p3: 0 } },
+        { id: 'mie_15', nombre: 'Cedimax', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Cedimax'], sugeridoManual: { p1: 20, p2: 0, p3: 0 } },
+        { id: 'mie_16', nombre: 'Batallón', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Batallon', 'El Batallón', 'El Batallon'], sugeridoManual: { p1: 30, p2: 20, p3: 15 } },
+        { id: 'mie_17', nombre: 'Market Batallón', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Market Batallon', 'Market Batallón'], sugeridoManual: { p1: 20, p2: 10, p3: 0 } },
+        { id: 'mie_18', nombre: 'Esquina Batallón', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Esquina Batallon', 'Esquina Batallón'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'mie_19', nombre: 'Gasolinera Gualaquiza', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Gasolinera Gualaquiza'], sugeridoManual: { p1: 6, p2: 0, p3: 0 } },
+        { id: 'mie_20', nombre: 'Comisariato del Sur', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Comisariato del Sur', 'Comisariato Sur'], sugeridoManual: { p1: 60, p2: 15, p3: 5 } },
+        { id: 'mie_21', nombre: 'Megamarket', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Megamarket', 'Mega Market'], sugeridoManual: { p1: 20, p2: 10, p3: 3 } },
+        { id: 'mie_22', nombre: 'Tienda del Norte', telefono: '', datos: 'Mié • Gualaquiza', aliases: ['Tienda del Norte', 'Tienda Norte'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'mie_23', nombre: 'Vía Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Via Limon', 'Vía Limón'], sugeridoManual: { p1: 20, p2: 0, p3: 0 } },
+        { id: 'mie_24', nombre: 'Market 1 Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Market 1 Limon', 'Market 1 Limón'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'mie_25', nombre: 'Market JYS', telefono: '', datos: 'Mié • Limón', aliases: ['Market JYS', 'Market jys', 'JYS'], sugeridoManual: { p1: 10, p2: 3, p3: 0 } },
+        { id: 'mie_26', nombre: 'Panadería 1 Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Panaderia 1 Limon', 'Panadería 1 Limón'], sugeridoManual: { p1: 15, p2: 5, p3: 0 } },
+        { id: 'mie_27', nombre: 'Esquina Market', telefono: '', datos: 'Mié • Limón', aliases: ['Esquina Market', 'Esquina Market Limon'], sugeridoManual: { p1: 40, p2: 0, p3: 0 } },
+        { id: 'mie_28', nombre: 'Panadería 2 Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Panaderia 2 Limon', 'Panadería 2 Limón'], sugeridoManual: { p1: 6, p2: 0, p3: 0 } },
+        { id: 'mie_29', nombre: 'Bazar Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Bazar Limon', 'Bazar Limón'], sugeridoManual: { p1: 40, p2: 10, p3: 0 } },
+        { id: 'mie_30', nombre: 'Terminal Limón', telefono: '', datos: 'Mié • Limón', aliases: ['Terminal Limon', 'Terminal Limón'], sugeridoManual: { p1: 26, p2: 3, p3: 0 } },
+        { id: 'mie_31', nombre: 'Frente Terminal 1', telefono: '', datos: 'Mié • Limón', aliases: ['Frente Terminal 1', 'Frente Terminal Limon'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } }
+    ];
+    const RUTERO_FIJO_JUEVES_DEFAULT = [
+        { id: 'jue_01', nombre: 'Bella Unión', telefono: '', datos: 'Jue • Bella Unión', aliases: ['Bella Union', 'Bella Unión'], sugeridoManual: { p1: 50, p2: 15, p3: 5 } },
+        { id: 'jue_02', nombre: 'Panadería Méndez', telefono: '', datos: 'Jue • Méndez', aliases: ['Panaderia Mendez', 'Panadería Méndez'], sugeridoManual: { p1: 40, p2: 20, p3: 0 } },
+        { id: 'jue_03', nombre: 'Esquina Parque Méndez', telefono: '', datos: 'Jue • Méndez', aliases: ['Esquina Parque Mendez', 'Esquina Parque Méndez'], sugeridoManual: { p1: 15, p2: 8, p3: 3 } },
+        { id: 'jue_04', nombre: 'Panadería 2 Méndez', telefono: '', datos: 'Jue • Méndez', aliases: ['Panaderia 2 Mendez', 'Panadería 2 Méndez'], sugeridoManual: { p1: 10, p2: 6, p3: 0 } },
+        { id: 'jue_05', nombre: 'Comisariato Méndez', telefono: '', datos: 'Jue • Méndez', aliases: ['Comisariato Mendez', 'Comisariato Méndez'], sugeridoManual: { p1: 20, p2: 0, p3: 0 } },
+        { id: 'jue_06', nombre: 'Tienda Esquina Méndez', telefono: '', datos: 'Jue • Méndez', aliases: ['Tienda Esquina Mendez', 'Tienda Esquina Méndez'], sugeridoManual: { p1: 15, p2: 0, p3: 0 } },
+        { id: 'jue_07', nombre: 'Tayuza Tienda 1', telefono: '', datos: 'Jue • Tayuza', aliases: ['Tuyusa tienda 1', 'Tayuza tienda 1', 'Tayuza Tienda 1'], sugeridoManual: { p1: 12, p2: 0, p3: 0 } },
+        { id: 'jue_08', nombre: 'Tayuza Tienda 2', telefono: '', datos: 'Jue • Tayuza', aliases: ['Tayusa tienda 2', 'Tayuza tienda 2', 'Tayuza Tienda 2'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'jue_09', nombre: 'Panadería Tayuza', telefono: '', datos: 'Jue • Tayuza', aliases: ['Panaderia Tayusa', 'Panadería Tayusa', 'Panaderia Tayuza'], sugeridoManual: { p1: 60, p2: 10, p3: 0 } },
+        { id: 'jue_10', nombre: 'Patuca', telefono: '', datos: 'Jue • Patuca', aliases: ['Patuca'], sugeridoManual: { p1: 60, p2: 5, p3: 0 } },
+        { id: 'jue_11', nombre: 'Huambinimi', telefono: '', datos: 'Jue • Huambinimi', aliases: ['Huambinimi'], sugeridoManual: { p1: 30, p2: 0, p3: 0 } },
+        { id: 'jue_12', nombre: 'Esquina Escuela', telefono: '', datos: 'Jue • Huambinimi', aliases: ['Esquina Escuela'], sugeridoManual: { p1: 12, p2: 0, p3: 0 } },
+        { id: 'jue_13', nombre: 'Panadería Logroño', telefono: '', datos: 'Jue • Logroño', aliases: ['Panaderia Logrono', 'Panadería Logroño'], sugeridoManual: { p1: 100, p2: 10, p3: 0 } },
+        { id: 'jue_14', nombre: 'Panadería Logroño 2', telefono: '', datos: 'Jue • Logroño', aliases: ['Panaderia Logrono 2', 'Panadería Logroño 2'], sugeridoManual: { p1: 60, p2: 5, p3: 0 } },
+        { id: 'jue_15', nombre: 'Tienda Escuela Logroño', telefono: '', datos: 'Jue • Logroño', aliases: ['Tienda Escuela Logrono', 'Tienda Escuela Logroño'], sugeridoManual: { p1: 10, p2: 0, p3: 0 } },
+        { id: 'jue_16', nombre: 'Panadería Huambi', telefono: '', datos: 'Jue • Huambi', aliases: ['Panaderia Huambi', 'Panadería Huambi'], sugeridoManual: { p1: 50, p2: 0, p3: 0 } },
+        { id: 'jue_17', nombre: 'Market Huambi', telefono: '', datos: 'Jue • Huambi', aliases: ['Market Huambi'], sugeridoManual: { p1: 10, p2: 10, p3: 0 } },
+        { id: 'jue_18', nombre: 'Market 2 Huambi', telefono: '', datos: 'Jue • Huambi', aliases: ['Market 2 Huambi'], sugeridoManual: { p1: 12, p2: 0, p3: 0 } }
+    ];
+    const RUTERO_FIJO_ORIENTE_DEFAULT = [...RUTERO_FIJO_MIERCOLES_DEFAULT, ...RUTERO_FIJO_JUEVES_DEFAULT];
+
     // Índice ultrarrápido con caché O(1) para evitar cálculos repetidos de Levenshtein
     const _indiceRuteroCache = new WeakMap();
     const obtenerIndiceRutero = (clientesRutero) => {
@@ -1874,6 +1931,17 @@ MODO SIN LÍMITES:
                         if (pmObj && pmObj.lunes_alausi) delete pmObj.lunes_alausi;
                     } catch(e) {}
                 }
+                if (localStorage.getItem('austropolaca_rutero_ori_ver') !== RUTERO_ORIENTE_DEF_VERSION) {
+                    next.oriente_unificado = RUTERO_FIJO_ORIENTE_DEFAULT;
+                    next.miercoles_oriente1 = RUTERO_FIJO_MIERCOLES_DEFAULT;
+                    next.jueves_oriente2 = RUTERO_FIJO_JUEVES_DEFAULT;
+                    changed = true;
+                    try {
+                        localStorage.setItem('austropolaca_rutero_ori_ver', RUTERO_ORIENTE_DEF_VERSION);
+                        const pmObj = loadPm();
+                        if (pmObj && pmObj.oriente_unificado) delete pmObj.oriente_unificado;
+                    } catch(e) {}
+                }
                 if (changed) {
                     try {
                         localStorage.setItem('austropolaca_ruteros_v1', JSON.stringify(next));
@@ -2175,10 +2243,12 @@ MODO SIN LÍMITES:
                         const excluidosMapa = {};
                         let domData = null;
                         let lunData = null;
+                        let oriData = null;
                         s.docs.forEach(d => {
                             const data = d.data();
                             if (d.id === 'domingo_yunguilla') domData = data;
                             if (d.id === 'lunes_alausi') lunData = data;
+                            if (d.id === 'oriente_unificado') oriData = data;
                             if (Array.isArray(data.clientes)) mapa[d.id] = data.clientes;
                             if (Array.isArray(data.excluidos)) excluidosMapa[d.id] = data.excluidos;
                         });
@@ -2212,6 +2282,41 @@ MODO SIN LÍMITES:
                                     ruteroVersion: RUTERO_LUNES_DEF_VERSION,
                                     updatedAt: new Date().toISOString()
                                 }, { merge: true }).catch(err => console.error('Error migrando rutero lunes:', err));
+                            } catch(e) {}
+                        }
+                        // Migración única idempotente: aplicar rutero definitivo de Oriente (Miércoles + Jueves) si aún no tiene esta versión en Firestore
+                        if (!oriData || oriData.ruteroVersion !== RUTERO_ORIENTE_DEF_VERSION) {
+                            mapa['oriente_unificado'] = RUTERO_FIJO_ORIENTE_DEFAULT;
+                            mapa['miercoles_oriente1'] = RUTERO_FIJO_MIERCOLES_DEFAULT;
+                            mapa['jueves_oriente2'] = RUTERO_FIJO_JUEVES_DEFAULT;
+                            excluidosMapa['oriente_unificado'] = [];
+                            try {
+                                localStorage.setItem('austropolaca_rutero_ori_ver', RUTERO_ORIENTE_DEF_VERSION);
+                                const oriRef = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', 'oriente_unificado');
+                                const mieRef = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', 'miercoles_oriente1');
+                                const jueRef = FB.doc(window.appDb, 'artifacts', window.appId, 'public', 'data', 'ruterosFijos', 'jueves_oriente2');
+                                const nowIso = new Date().toISOString();
+                                FB.setDoc(oriRef, {
+                                    rutaId: 'oriente_unificado',
+                                    clientes: RUTERO_FIJO_ORIENTE_DEFAULT,
+                                    excluidos: [],
+                                    ruteroVersion: RUTERO_ORIENTE_DEF_VERSION,
+                                    updatedAt: nowIso
+                                }, { merge: true }).catch(err => console.error('Error migrando rutero oriente:', err));
+                                FB.setDoc(mieRef, {
+                                    rutaId: 'miercoles_oriente1',
+                                    clientes: RUTERO_FIJO_MIERCOLES_DEFAULT,
+                                    excluidos: [],
+                                    ruteroVersion: RUTERO_ORIENTE_DEF_VERSION,
+                                    updatedAt: nowIso
+                                }, { merge: true }).catch(err => console.error('Error migrando rutero miercoles:', err));
+                                FB.setDoc(jueRef, {
+                                    rutaId: 'jueves_oriente2',
+                                    clientes: RUTERO_FIJO_JUEVES_DEFAULT,
+                                    excluidos: [],
+                                    ruteroVersion: RUTERO_ORIENTE_DEF_VERSION,
+                                    updatedAt: nowIso
+                                }, { merge: true }).catch(err => console.error('Error migrando rutero jueves:', err));
                             } catch(e) {}
                         }
                         if (Object.keys(mapa).length > 0) {
@@ -3047,6 +3152,8 @@ MODO SIN LÍMITES:
                     listaBase = RUTERO_FIJO_DOMINGO_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
                 } else if (rid === 'lunes_alausi') {
                     listaBase = RUTERO_FIJO_LUNES_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
+                } else if (rid === 'oriente_unificado') {
+                    listaBase = RUTERO_FIJO_ORIENTE_DEFAULT.map(c => ({ ...c, aliases: [...(c.aliases || [c.nombre])] }));
                 }
                 // Si es Lunes y había clientes guardados en el antiguo rutero de Martes, fusionarlos por coincidencia
                 if (rid === 'lunes_alausi' && Array.isArray(ruterosFijos['martes_canar'])) {
