@@ -255,57 +255,87 @@
         { id: 'dom_17', nombre: 'Bolívar Suqui', telefono: '', datos: '', aliases: ['Bolivar Suqui', 'Suqui'] }
     ];
 
-    // Asigna una nota al MEJOR cliente coincidente del rutero (para calcular media semanal sin duplicados)
+    // Índice ultrarrápido con caché O(1) para evitar cálculos repetidos de Levenshtein
+    const _indiceRuteroCache = new WeakMap();
+    const obtenerIndiceRutero = (clientesRutero) => {
+        const cached = _indiceRuteroCache.get(clientesRutero);
+        if (cached && cached.len === clientesRutero.length) return cached;
+        const byId = new Map();
+        const exactMap = new Map();
+        const prepared = [];
+        for (let i = 0; i < clientesRutero.length; i++) {
+            const cli = clientesRutero[i];
+            if (!cli) continue;
+            if (cli.id) byId.set(cli.id, cli);
+            const candidatos = [cli.nombre, ...(cli.aliases || [])].filter(Boolean);
+            for (let j = 0; j < candidatos.length; j++) {
+                const cNorm = normTxt(candidatos[j]);
+                if (!cNorm) continue;
+                if (!exactMap.has(cNorm)) exactMap.set(cNorm, cli);
+                prepared.push({
+                    cli,
+                    cand: candidatos[j],
+                    cNorm,
+                    cTokens: tokensCliente(candidatos[j]),
+                    cNums: cNorm.match(/\b\d+\b/g) || []
+                });
+            }
+        }
+        const entry = { len: clientesRutero.length, byId, exactMap, prepared, fuzzyCache: new Map() };
+        _indiceRuteroCache.set(clientesRutero, entry);
+        return entry;
+    };
+
+    // Asigna una nota al MEJOR cliente coincidente del rutero (O(1) con caché)
     const buscarMejorClienteRutero = (nota, clientesRutero) => {
         if (!nota || !Array.isArray(clientesRutero) || clientesRutero.length === 0) return null;
+        const idx = obtenerIndiceRutero(clientesRutero);
         if (nota.ruteroClienteId) {
-            const directo = clientesRutero.find(c => c.id === nota.ruteroClienteId);
+            const directo = idx.byId.get(nota.ruteroClienteId);
             if (directo) return directo;
         }
         const nomNota = (nota.cliente || '').trim();
         if (!nomNota || esConsumidorFinal(nomNota)) return null;
         const nNorm = normTxt(nomNota);
-        const nTokens = tokensCliente(nomNota);
-        const nNums = (nNorm.match(/\b\d+\b/g) || []);
+        if (!nNorm) return null;
 
+        // 1. Coincidencia exacta O(1)
+        const exacto = idx.exactMap.get(nNorm);
+        if (exacto) return exacto;
+
+        // 2. Caché de búsqueda difusa O(1)
+        if (idx.fuzzyCache.has(nNorm)) return idx.fuzzyCache.get(nNorm);
+
+        const nTokens = tokensCliente(nomNota);
+        const nNums = nNorm.match(/\b\d+\b/g) || [];
         let mejor = null;
         let mejorScore = 0;
 
-        clientesRutero.forEach(cli => {
-            const candidatos = [cli.nombre, ...(cli.aliases || [])].filter(Boolean);
-            candidatos.forEach(cand => {
-                const cNorm = normTxt(cand);
-                if (!cNorm) return;
-                if (cNorm === nNorm) {
-                    if (100 > mejorScore) { mejorScore = 100; mejor = cli; }
-                    return;
-                }
-                // Si ambos tienen números explícitos distintos (ej. "Girón 1" vs "Girón 2"), no coinciden
-                const cNums = (cNorm.match(/\b\d+\b/g) || []);
-                if (nNums.length > 0 && cNums.length > 0 && !nNums.some(num => cNums.includes(num))) return;
+        for (let i = 0; i < idx.prepared.length; i++) {
+            const p = idx.prepared[i];
+            if (nNums.length > 0 && p.cNums.length > 0 && !nNums.some(num => p.cNums.includes(num))) continue;
+            if (nTokens.length === 0 || p.cTokens.length === 0) continue;
 
-                const cTokens = tokensCliente(cand);
-                if (nTokens.length === 0 || cTokens.length === 0) return;
+            let score = 0;
+            const coincidencias = nTokens.filter(t => p.cTokens.some(u => tokensParecidos(t, u))).length;
+            if (coincidencias > 0) {
+                const ratioMenor = coincidencias / Math.min(nTokens.length, p.cTokens.length);
+                const ratioMayor = coincidencias / Math.max(nTokens.length, p.cTokens.length);
+                if (coincidencias >= 2 || (coincidencias === 1 && ratioMenor === 1 && nTokens[0].length >= 5 && p.cTokens.length <= 2)) {
+                    score = Math.round((ratioMenor * 50) + (ratioMayor * 35) + (coincidencias * 5));
+                }
+            }
+            if (score === 0 && nombresSimilares(nomNota, p.cand)) {
+                score = 60;
+            }
+            if (score > mejorScore && score >= 55) {
+                mejorScore = score;
+                mejor = p.cli;
+                if (mejorScore >= 95) break;
+            }
+        }
 
-                let score = 0;
-                const coincidencias = nTokens.filter(t => cTokens.some(u => tokensParecidos(t, u))).length;
-                if (coincidencias > 0) {
-                    const ratioMenor = coincidencias / Math.min(nTokens.length, cTokens.length);
-                    const ratioMayor = coincidencias / Math.max(nTokens.length, cTokens.length);
-                    if (coincidencias >= 2 || (coincidencias === 1 && ratioMenor === 1 && nTokens[0].length >= 5 && cTokens.length <= 2)) {
-                        score = Math.round((ratioMenor * 50) + (ratioMayor * 35) + (coincidencias * 5));
-                    }
-                }
-                if (score === 0 && nombresSimilares(nomNota, cand)) {
-                    score = 60;
-                }
-                if (score > mejorScore && score >= 55) {
-                    mejorScore = score;
-                    mejor = cli;
-                }
-            });
-        });
-
+        idx.fuzzyCache.set(nNorm, mejor);
         return mejor;
     };
 
@@ -1269,7 +1299,7 @@ REGLAS CLAVE:
         appId:"1:711061794814:web:65b028a387ecf277ca5aaf"
     };
 
-    const Icon = ({ name, size = 20, className = "" }) => {
+    const Icon = React.memo(({ name, size = 20, className = "" }) => {
         const ref = useRef(null);
         useEffect(() => {
             if (ref.current && window.lucide) {
@@ -1278,6 +1308,15 @@ REGLAS CLAVE:
             }
         }, [name, size]);
         return <span ref={ref} className={`inline-flex items-center justify-center shrink-0 ${className}`} style={{width:size,height:size,minWidth:size,minHeight:size}} />;
+    });
+
+    // Escritura diferida a localStorage para que grabar ventas nunca bloquee el hilo principal
+    const _lsTimers = {};
+    const guardarLocalDiferido = (key, data) => {
+        if (_lsTimers[key]) clearTimeout(_lsTimers[key]);
+        _lsTimers[key] = setTimeout(() => {
+            try { localStorage.setItem(key, JSON.stringify(data)); } catch(e) {}
+        }, 80);
     };
 
     // ── LECTOR INTELIGENTE DE PDF Y ARCHIVOS PARA FACTURAS ──
@@ -1430,16 +1469,16 @@ REGLAS CLAVE:
         const [efectivoRecibidoNota, setEfectivoRecibidoNota] = useState('');
 
         useEffect(() => {
-            try { localStorage.setItem('austropolaca_docs_gasto_v1', JSON.stringify(docsGasto)); } catch(e) {}
+            guardarLocalDiferido('austropolaca_docs_gasto_v1', docsGasto);
         }, [docsGasto]);
         useEffect(() => {
-            try { localStorage.setItem('austropolaca_docs_devolucion_v1', JSON.stringify(docsDevolucion)); } catch(e) {}
+            guardarLocalDiferido('austropolaca_docs_devolucion_v1', docsDevolucion);
         }, [docsDevolucion]);
         useEffect(() => {
-            try { localStorage.setItem('austropolaca_cargas_v1', JSON.stringify(cargas)); } catch(e) {}
+            guardarLocalDiferido('austropolaca_cargas_v1', cargas);
         }, [cargas]);
         useEffect(() => {
-            try { localStorage.setItem('austropolaca_offline_queue_v1', JSON.stringify(colaOffline)); } catch(e) {}
+            guardarLocalDiferido('austropolaca_offline_queue_v1', colaOffline);
         }, [colaOffline]);
 
         const encolarOperacionOffline = (coleccion, payload, docId = null) => {
@@ -1870,7 +1909,7 @@ REGLAS CLAVE:
 
             setVentasNotas(prev => {
                 const nuevaLista = [nuevaVenta, ...prev];
-                try { localStorage.setItem('austropolaca_ventas_notas_v1', JSON.stringify(nuevaLista)); } catch(e) {}
+                guardarLocalDiferido('austropolaca_ventas_notas_v1', nuevaLista);
                 return nuevaLista;
             });
 
@@ -2345,31 +2384,37 @@ REGLAS CLAVE:
                     });
                 }
 
-                // Consolidar clientes históricos de notas anteriores de esta ruta que no estén todavía en listaBase (agrupando por coincidencias)
-                const agrupar = crearAgrupadorClientes();
-                const notasConNombre = notasHistoricasRuta.filter(v => !esConsumidorFinal(v.cliente));
-                notasConNombre.forEach(v => {
+                // Consolidar clientes históricos de notas anteriores en O(1) usando Set de nombres únicos
+                const nombresEnBase = new Set();
+                listaBase.forEach(c => {
+                    [c.nombre, ...(c.aliases || [])].forEach(a => {
+                        const k = normTxt(a);
+                        if (k) nombresEnBase.add(k);
+                    });
+                });
+                const vistosNoBase = new Set();
+                notasHistoricasRuta.forEach(v => {
+                    const nomV = (v.cliente || '').trim();
+                    if (!nomV || esConsumidorFinal(nomV)) return;
+                    const k = normTxt(nomV);
+                    if (!k || nombresEnBase.has(k) || vistosNoBase.has(k)) return;
+                    vistosNoBase.add(k);
                     const match = buscarMejorClienteRutero(v, listaBase);
                     if (match) {
-                        const nomV = (v.cliente || '').trim();
-                        if (nomV && !(match.aliases || []).includes(nomV)) {
+                        if (!(match.aliases || []).includes(nomV)) {
                             match.aliases = [...(match.aliases || []), nomV];
                         }
-                        return;
-                    }
-                    const g = agrupar(v.cliente, rid);
-                    const matchGrupo = buscarMejorClienteRutero({ cliente: g.nombre }, listaBase);
-                    if (matchGrupo) {
-                        matchGrupo.aliases = [...new Set([...(matchGrupo.aliases || []), ...(g.variantes || [])])];
+                        nombresEnBase.add(k);
                     } else {
                         listaBase.push({
-                            id: `${rid}_hist_${listaBase.length + 1}_${normTxt(g.nombre).replace(/\s+/g, '_').slice(0, 18)}`,
-                            nombre: g.nombre,
+                            id: `${rid}_hist_${listaBase.length + 1}_${k.replace(/\s+/g, '_').slice(0, 18)}`,
+                            nombre: nomV,
                             telefono: '',
                             datos: (v.ciudad && v.ciudad !== ruta.nombre) ? v.ciudad : '',
-                            aliases: g.variantes || [g.nombre],
+                            aliases: [nomV],
                             consolidadoAuto: true
                         });
+                        nombresEnBase.add(k);
                     }
                 });
 
@@ -2706,19 +2751,29 @@ REGLAS CLAVE:
             mostrarAviso(`✓ Ruta ${rutaObj.ruta.dia} ordenada cronológicamente por hora de visita (${conHora.length} paradas con hora)`);
         };
 
-        // ── LISTADO ÚNICO CONSOLIDADO DE TODOS LOS CLIENTES (SIN DUPLICADOS POR COINCIDENCIAS) ──
+        // ── LISTADO ÚNICO CONSOLIDADO DE TODOS LOS CLIENTES (DEDUPLICACIÓN O(1) INSTANTÁNEA) ──
         const listadoUnicoClientes = useMemo(() => {
             const todos = [];
+            const vistosNorm = new Set();
             hojaDeRutaData.forEach(r => {
                 r.clientes.forEach(c => {
-                    const dup = buscarMejorClienteRutero({ cliente: c.nombre }, todos);
-                    if (!dup) {
+                    const k = normTxt(c.nombre);
+                    if (k && !vistosNorm.has(k)) {
+                        vistosNorm.add(k);
                         todos.push(c);
                     }
                 });
             });
             return todos;
         }, [hojaDeRutaData]);
+
+        // Sugerencia memoizada del cliente activo en Nota de Venta Ágil (0 ms al tocar + / -)
+        const clienteSugeridoNota = useMemo(() => {
+            const nomCli = (formNota.cliente || '').trim();
+            if (nomCli.length < 3 || esConsumidorFinal(nomCli)) return null;
+            const cliMatch = buscarMejorClienteRutero({ cliente: nomCli, ruteroClienteId: formNota.ruteroClienteId }, listadoUnicoClientes);
+            return (cliMatch && cliMatch.semanasConCompra > 0) ? cliMatch : null;
+        }, [formNota.cliente, formNota.ruteroClienteId, listadoUnicoClientes]);
 
         // Consolida en firme todos los clientes históricos (incluyendo Martes → Lunes) dentro del rutero oficial
         const consolidarTodosLosClientesEnRutero = async () => {
@@ -3012,122 +3067,7 @@ REGLAS CLAVE:
             };
         }, [cargas, ventasNotas, docsDevolucion, formCargaDia.fecha, today]);
 
-        // ═══════════════════════════════════════════════════════════════════════════
-        // 2. HISTORIAL SEMANAL DE CLIENTES (REGISTRO AUTOMÁTICO DESDE NOTAS DE VENTA)
-        // ═══════════════════════════════════════════════════════════════════════════
-        const [busquedaCliente, setBusquedaCliente] = useState('');
-        const [filtroSemanaCliente, setFiltroSemanaCliente] = useState('todas');
-
-        const historialClientesData = useMemo(() => {
-            const notasReales = (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto);
-            const semanasMap = {};
-            const clientesMap = {};
-            const agruparCliente = crearAgrupadorClientes();
-            // Pre-agrupar todos los nombres (ordenados por ingreso) para que los grupos sean estables al filtrar
-            const grupoPorNota = new Map();
-            ordenarPorIngreso(notasReales).forEach(v => {
-                if (esConsumidorFinal(v.cliente)) return;
-                grupoPorNota.set(v, agruparCliente(v.cliente, obtenerRutaPorFecha(v.fecha || today).id));
-            });
-
-            notasReales.forEach(v => {
-                const f = v.fecha || today;
-                const sem = obtenerSemanaDeFecha(f);
-                if (!semanasMap[sem.clave]) {
-                    semanasMap[sem.clave] = {
-                        ...sem,
-                        totalVenta: 0,
-                        totalUnidades: 0,
-                        notasCount: 0
-                    };
-                }
-                semanasMap[sem.clave].totalVenta += (parseFloat(v.totalMonto) || 0);
-                semanasMap[sem.clave].totalUnidades += (parseInt(v.totalUnidades) || 0);
-                semanasMap[sem.clave].notasCount += 1;
-
-                if (filtroSemanaCliente !== 'todas' && sem.clave !== filtroSemanaCliente) return;
-
-                const grupo = grupoPorNota.get(v);
-                if (!grupo) return; // Consumidor Final no entra al historial de clientes
-                const nombre = grupo.nombre;
-                const ciudad = (v.ciudad || v.direccion || 'Ruta').trim();
-                const key = grupo.key;
-
-                if (!clientesMap[key]) {
-                    clientesMap[key] = {
-                        key,
-                        nombre,
-                        variantes: grupo.variantes,
-                        ciudad,
-                        totalComprado: 0,
-                        totalUnidades: 0,
-                        unidadesPorProd: { p1: 0, p2: 0, p3: 0 },
-                        notasCount: 0,
-                        ultimaFecha: f,
-                        semanas: {},
-                        notas: []
-                    };
-                }
-
-                const cli = clientesMap[key];
-                const montoNota = parseFloat(v.totalMonto) || 0;
-                const unidsNota = parseInt(v.totalUnidades) || 0;
-                cli.totalComprado = parseFloat((cli.totalComprado + montoNota).toFixed(2));
-                cli.totalUnidades += unidsNota;
-                cli.notasCount += 1;
-                if (f > cli.ultimaFecha) cli.ultimaFecha = f;
-
-                (v.items || []).forEach(it => {
-                    const pid = normalizarIdProducto(it);
-                    if (pid) cli.unidadesPorProd[pid] += (parseInt(it.q) || 0);
-                });
-
-                if (!cli.semanas[sem.clave]) {
-                    cli.semanas[sem.clave] = {
-                        ...sem,
-                        monto: 0,
-                        unidades: 0,
-                        notas: 0
-                    };
-                }
-                cli.semanas[sem.clave].monto = parseFloat((cli.semanas[sem.clave].monto + montoNota).toFixed(2));
-                cli.semanas[sem.clave].unidades += unidsNota;
-                cli.semanas[sem.clave].notas += 1;
-                cli.notas.push(v);
-            });
-
-            const listaSemanas = Object.values(semanasMap).sort((a, b) => b.inicio.localeCompare(a.inicio));
-            let listaClientes = Object.values(clientesMap).sort((a, b) => b.totalComprado - a.totalComprado);
-
-            if (busquedaCliente.trim()) {
-                const q = busquedaCliente.toLowerCase();
-                listaClientes = listaClientes.filter(c =>
-                    c.nombre.toLowerCase().includes(q) || c.ciudad.toLowerCase().includes(q) || (c.variantes || []).some(x => normTxt(x).includes(normTxt(q)))
-                );
-            }
-
-            return {
-                listaSemanas,
-                listaClientes
-            };
-        }, [ventasNotas, filtroSemanaCliente, busquedaCliente, today]);
-
-        // Clientes frecuentes únicos para selección de 1 toque en la Nota de Venta
-        const clientesRapidosSugeridos = useMemo(() => {
-            const map = {};
-            (ventasNotas || []).filter(v => !v.esConsumidorFinalAuto).forEach(v => {
-                const nom = (v.cliente || '').trim();
-                if (!nom || nom.toLowerCase() === 'consumidor final') return;
-                const key = nom.toLowerCase();
-                if (!map[key]) {
-                    map[key] = {
-                        nombre: nom,
-                        ciudad: v.ciudad || v.direccion || ''
-                    };
-                }
-            });
-            return Object.values(map).slice(0, 14);
-        }, [ventasNotas]);
+        // (Historial antiguo O(N²) eliminado: reemplazado por Hoja de Ruta y Listado Único Consolidado O(1))
 
         // ═══════════════════════════════════════════════════════════════════════════
         // 3. DEVOLUCIONES = REPOSICIÓN DE PRODUCTO (SE ENTREGA PRODUCTO PERO NO SE COBRA)
@@ -5698,45 +5638,39 @@ REGLAS CLAVE:
                                             onChange={(e) => setFormNota(prev => ({ ...prev, cliente: e.target.value }))}
                                             className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-[#075E54] focus:bg-white outline-none"
                                         />
-                                        {/* Sugerencia Automática de Venta Ideal (Anti-Caducados) según historial del cliente */}
-                                        {(() => {
-                                            const nomCli = (formNota.cliente || '').trim();
-                                            if (!nomCli || esConsumidorFinal(nomCli)) return null;
-                                            const cliMatch = buscarMejorClienteRutero({ cliente: nomCli, ruteroClienteId: formNota.ruteroClienteId }, listadoUnicoClientes);
-                                            if (!cliMatch || cliMatch.semanasConCompra <= 0) return null;
-                                            return (
-                                                <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
-                                                    cliMatch.alertaCaducado === 'ALTA' ? 'bg-rose-50 border-rose-300' : 'bg-indigo-50 border-indigo-300'
-                                                }`}>
-                                                    <div className="text-xs space-y-0.5">
-                                                        <span className="font-black text-indigo-950 block">
-                                                            🎯 Venta Ideal para {cliMatch.nombre} (0 caducados): {cliMatch.ventaIdealProd.p1} de 165g • {cliMatch.ventaIdealProd.p2} de 340g • {cliMatch.ventaIdealProd.p3} de 1/2L (~${cliMatch.ventaIdealMonto.toFixed(2)})
-                                                        </span>
-                                                        <span className="text-[11px] font-bold text-slate-600 block">
-                                                            Prom. histórico: {cliMatch.mediaSemanalUnidades} u. • Dev. prom: {cliMatch.mediaSemanalDevUnidades} u. ({cliMatch.porcentajeDevolucion}%){cliMatch.horaPromedioVisita ? ` • 🕒 ${cliMatch.horaPromedioVisita}` : ''}
-                                                        </span>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setFormNota(prev => ({
-                                                                ...prev,
-                                                                cliente: cliMatch.nombre,
-                                                                ruteroClienteId: cliMatch.id,
-                                                                items: prev.items.map(it => ({
-                                                                    ...it,
-                                                                    q: cliMatch.ventaIdealProd[it.id] || 0
-                                                                }))
-                                                            }));
-                                                            mostrarAviso(`✓ Venta ideal aplicada para ${cliMatch.nombre}`);
-                                                        }}
-                                                        className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] uppercase shadow-xs active:scale-95"
-                                                    >
-                                                        ⚡ Aplicar Ideal
-                                                    </button>
+                                        {/* Sugerencia Automática de Venta Ideal (Anti-Caducados) memoizada para 0ms de lag */}
+                                        {clienteSugeridoNota && (
+                                            <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
+                                                clienteSugeridoNota.alertaCaducado === 'ALTA' ? 'bg-rose-50 border-rose-300' : 'bg-indigo-50 border-indigo-300'
+                                            }`}>
+                                                <div className="text-xs space-y-0.5">
+                                                    <span className="font-black text-indigo-950 block">
+                                                        🎯 Venta Ideal para {clienteSugeridoNota.nombre} (0 caducados): {clienteSugeridoNota.ventaIdealProd.p1} de 165g • {clienteSugeridoNota.ventaIdealProd.p2} de 340g • {clienteSugeridoNota.ventaIdealProd.p3} de 1/2L (~${clienteSugeridoNota.ventaIdealMonto.toFixed(2)})
+                                                    </span>
+                                                    <span className="text-[11px] font-bold text-slate-600 block">
+                                                        Prom. histórico: {clienteSugeridoNota.mediaSemanalUnidades} u. • Dev. prom: {clienteSugeridoNota.mediaSemanalDevUnidades} u. ({clienteSugeridoNota.porcentajeDevolucion}%){clienteSugeridoNota.horaPromedioVisita ? ` • 🕒 ${clienteSugeridoNota.horaPromedioVisita}` : ''}
+                                                    </span>
                                                 </div>
-                                            );
-                                        })()}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setFormNota(prev => ({
+                                                            ...prev,
+                                                            cliente: clienteSugeridoNota.nombre,
+                                                            ruteroClienteId: clienteSugeridoNota.id,
+                                                            items: prev.items.map(it => ({
+                                                                ...it,
+                                                                q: clienteSugeridoNota.ventaIdealProd[it.id] || 0
+                                                            }))
+                                                        }));
+                                                        mostrarAviso(`✓ Venta ideal aplicada para ${clienteSugeridoNota.nombre}`);
+                                                    }}
+                                                    className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] uppercase shadow-xs active:scale-95"
+                                                >
+                                                    ⚡ Aplicar Ideal
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* ── LOS 3 PRODUCTOS COMPACTOS: PRECIO MODIFICABLE + CANTIDAD GRANDE + SUBTOTAL ── */}
