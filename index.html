@@ -3576,12 +3576,27 @@ MODO SIN LÍMITES:
 
         const [mostrarSugerenciasCliente, setMostrarSugerenciasCliente] = useState(false);
 
+        // Cantidades definitivas del rutero (sugeridoManual) con respaldo en Venta Ideal histórica
+        const obtenerCantidadesSugeridasCliente = (cli) => {
+            if (!cli) return { p1: 0, p2: 0, p3: 0, total: 0, monto: 0, esManual: false };
+            const sm = cli.sugeridoManual || {};
+            const tieneManual = sm.p1 !== undefined || sm.p2 !== undefined || sm.p3 !== undefined;
+            const p1 = tieneManual ? (parseInt(sm.p1) || 0) : (parseInt(cli.ventaIdealProd?.p1) || 0);
+            const p2 = tieneManual ? (parseInt(sm.p2) || 0) : (parseInt(cli.ventaIdealProd?.p2) || 0);
+            const p3 = tieneManual ? (parseInt(sm.p3) || 0) : (parseInt(cli.ventaIdealProd?.p3) || 0);
+            const total = p1 + p2 + p3;
+            const monto = parseFloat(((p1 * 0.42) + (p2 * 0.84) + (p3 * 1.04)).toFixed(2));
+            return { p1, p2, p3, total, monto, esManual: tieneManual };
+        };
+
         // Sugerencia memoizada del cliente activo en Nota de Venta Ágil (0 ms al tocar + / -)
         const clienteSugeridoNota = useMemo(() => {
             const nomCli = (formNota.cliente || '').trim();
-            if (nomCli.length < 3 || esConsumidorFinal(nomCli)) return null;
+            if (nomCli.length < 2 || esConsumidorFinal(nomCli)) return null;
             const cliMatch = buscarMejorClienteRutero({ cliente: nomCli, ruteroClienteId: formNota.ruteroClienteId }, listadoUnicoClientes);
-            return (cliMatch && cliMatch.semanasConCompra > 0) ? cliMatch : null;
+            if (!cliMatch) return null;
+            const sug = obtenerCantidadesSugeridasCliente(cliMatch);
+            return (sug.total > 0 || cliMatch.semanasConCompra > 0) ? cliMatch : null;
         }, [formNota.cliente, formNota.ruteroClienteId, listadoUnicoClientes]);
 
         // Autocompletado predictivo instantáneo al digitar las primeras letras (prioriza ruta/ciudad del día)
@@ -3609,6 +3624,8 @@ MODO SIN LÍMITES:
                 else if (aliasMatch) score += 45;
                 else score += 25;
                 if (c.rutaId === rutaObjetivo) score += 40;
+                const sug = obtenerCantidadesSugeridasCliente(c);
+                if (sug.total > 0) score += 15;
                 if (c.semanasConCompra > 0) score += Math.min(20, c.semanasConCompra * 3);
                 coincidencias.push({ cli: c, score });
             }
@@ -3616,20 +3633,22 @@ MODO SIN LÍMITES:
             return coincidencias.slice(0, 6).map(x => x.cli);
         }, [formNota.cliente, formNota.fecha, listadoUnicoClientes, today]);
 
-        const seleccionarClientePredictivo = (cli, aplicarIdeal = false) => {
+        const seleccionarClientePredictivo = (cli, aplicarCantidades = true) => {
             if (!cli) return;
+            const sug = obtenerCantidadesSugeridasCliente(cli);
+            const aplicar = aplicarCantidades && sug.total > 0;
             setMostrarSugerenciasCliente(false);
             setFormNota(prev => ({
                 ...prev,
                 cliente: cli.nombre,
                 ruteroClienteId: cli.id,
                 ciudad: cli.datos || cli.rutaNombre || prev.ciudad,
-                items: aplicarIdeal && cli.semanasConCompra > 0
-                    ? prev.items.map(it => ({ ...it, q: cli.ventaIdealProd?.[it.id] || 0 }))
+                items: aplicar
+                    ? prev.items.map(it => ({ ...it, q: sug[it.id] || 0 }))
                     : prev.items
             }));
-            if (aplicarIdeal && cli.semanasConCompra > 0) {
-                mostrarAviso(`⚡ ${cli.nombre} + Venta Ideal aplicada`);
+            if (aplicar) {
+                mostrarAviso(`⚡ ${cli.nombre}: ${sug.p1} / ${sug.p2} / ${sug.p3} cargados`);
             }
         };
 
@@ -6952,7 +6971,7 @@ MODO SIN LÍMITES:
                                                 onKeyDown={(e) => {
                                                     if ((e.key === 'Enter' || e.key === 'Tab') && mostrarSugerenciasCliente && sugerenciasPredictivasNota.length > 0) {
                                                         e.preventDefault();
-                                                        seleccionarClientePredictivo(sugerenciasPredictivasNota[0], false);
+                                                        seleccionarClientePredictivo(sugerenciasPredictivasNota[0], true);
                                                     }
                                                 }}
                                                 className="w-full px-3.5 py-2.5 text-base sm:text-lg font-black bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-red-700 focus:bg-white outline-none"
@@ -6960,72 +6979,83 @@ MODO SIN LÍMITES:
                                             {/* Desplegable Predictivo Instantáneo de Clientes Probables */}
                                             {mostrarSugerenciasCliente && sugerenciasPredictivasNota.length > 0 && (
                                                 <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-2xl border-2 border-red-700 shadow-2xl overflow-hidden divide-y divide-slate-100 fade-in">
-                                                    {sugerenciasPredictivasNota.map((cli, idxS) => (
-                                                        <div key={cli.id + '_' + idxS} className={`px-3 py-2 flex items-center justify-between gap-2 ${idxS === 0 ? 'bg-red-50/80' : 'hover:bg-slate-50'}`}>
-                                                            <button
-                                                                type="button"
-                                                                onMouseDown={(e) => { e.preventDefault(); seleccionarClientePredictivo(cli, false); }}
-                                                                className="flex-1 text-left min-w-0"
-                                                            >
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    {idxS === 0 && <span className="px-1.5 py-0.5 rounded bg-red-700 text-white text-[9px] font-black uppercase">Probable</span>}
-                                                                    <span className="font-black text-sm text-slate-900 truncate">{cli.nombre}</span>
-                                                                    <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black">{cli.datos || cli.rutaDia}</span>
-                                                                </div>
-                                                                {cli.semanasConCompra > 0 && (
-                                                                    <span className="text-[10px] font-bold text-slate-500 block">
-                                                                        Ideal: {cli.ventaIdealProd.p1} de 165g • {cli.ventaIdealProd.p2} de 340g • {cli.ventaIdealProd.p3} de 1/2L (~${cli.ventaIdealMonto.toFixed(2)})
-                                                                    </span>
-                                                                )}
-                                                            </button>
-                                                            {cli.semanasConCompra > 0 && (
+                                                    {sugerenciasPredictivasNota.map((cli, idxS) => {
+                                                        const sug = obtenerCantidadesSugeridasCliente(cli);
+                                                        return (
+                                                            <div key={cli.id + '_' + idxS} className={`px-3 py-2 flex items-center justify-between gap-2 ${idxS === 0 ? 'bg-red-50/80' : 'hover:bg-slate-50'}`}>
                                                                 <button
                                                                     type="button"
                                                                     onMouseDown={(e) => { e.preventDefault(); seleccionarClientePredictivo(cli, true); }}
-                                                                    className="px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[10px] uppercase shrink-0 shadow-xs"
-                                                                    title="Elegir cliente y cargar su Venta Ideal en 1 toque"
+                                                                    className="flex-1 text-left min-w-0"
+                                                                    title="Completa el nombre y las cantidades de venta al instante"
                                                                 >
-                                                                    ⚡ +Ideal
+                                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                                        {idxS === 0 && <span className="px-1.5 py-0.5 rounded bg-red-700 text-white text-[9px] font-black uppercase">Probable</span>}
+                                                                        <span className="font-black text-sm text-slate-900 truncate">{cli.nombre}</span>
+                                                                        <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black">{cli.datos || cli.rutaDia}</span>
+                                                                    </div>
+                                                                    {sug.total > 0 && (
+                                                                        <span className="text-[10px] font-bold text-slate-600 block">
+                                                                            {sug.esManual ? 'Rutero:' : 'Ideal:'} {sug.p1} de 165g • {sug.p2} de 340g • {sug.p3} de 1/2L (~${sug.monto.toFixed(2)})
+                                                                        </span>
+                                                                    )}
                                                                 </button>
-                                                            )}
-                                                        </div>
-                                                    ))}
+                                                                {sug.total > 0 && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onMouseDown={(e) => { e.preventDefault(); seleccionarClientePredictivo(cli, false); }}
+                                                                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-[10px] shrink-0"
+                                                                        title="Elegir solo el nombre sin cargar cantidades"
+                                                                    >
+                                                                        Solo nombre
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
                                                 </div>
                                             )}
                                         </div>
-                                        {/* Sugerencia Automática de Venta Ideal (Anti-Caducados) memoizada para 0ms de lag */}
-                                        {clienteSugeridoNota && (
-                                            <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
-                                                clienteSugeridoNota.alertaCaducado === 'ALTA' ? 'bg-rose-50 border-rose-300' : 'bg-indigo-50 border-indigo-300'
-                                            }`}>
-                                                <div className="text-xs space-y-0.5">
-                                                    <span className="font-black text-indigo-950 block">
-                                                        🎯 Venta Ideal para {clienteSugeridoNota.nombre} (0 caducados): {clienteSugeridoNota.ventaIdealProd.p1} de 165g • {clienteSugeridoNota.ventaIdealProd.p2} de 340g • {clienteSugeridoNota.ventaIdealProd.p3} de 1/2L (~${clienteSugeridoNota.ventaIdealMonto.toFixed(2)})
-                                                    </span>
-                                                    <span className="text-[11px] font-bold text-slate-600 block">
-                                                        Prom. histórico: {clienteSugeridoNota.mediaSemanalUnidades} u. • Dev. prom: {clienteSugeridoNota.mediaSemanalDevUnidades} u. ({clienteSugeridoNota.porcentajeDevolucion}%){clienteSugeridoNota.horaPromedioVisita ? ` • 🕒 ${clienteSugeridoNota.horaPromedioVisita}` : ''}
-                                                    </span>
+                                        {/* Sugerencia Automática de Cantidades (Rutero Definitivo / Venta Ideal) memoizada para 0ms de lag */}
+                                        {clienteSugeridoNota && (() => {
+                                            const sugAct = obtenerCantidadesSugeridasCliente(clienteSugeridoNota);
+                                            if (sugAct.total <= 0 && clienteSugeridoNota.semanasConCompra <= 0) return null;
+                                            return (
+                                                <div className={`mt-2 p-2.5 rounded-xl border-2 flex flex-wrap items-center justify-between gap-2 fade-in ${
+                                                    clienteSugeridoNota.alertaCaducado === 'ALTA' ? 'bg-rose-50 border-rose-300' : 'bg-indigo-50 border-indigo-300'
+                                                }`}>
+                                                    <div className="text-xs space-y-0.5">
+                                                        <span className="font-black text-indigo-950 block">
+                                                            🎯 {sugAct.esManual ? 'Cantidades del rutero' : 'Venta Ideal'} para {clienteSugeridoNota.nombre}: {sugAct.p1} de 165g • {sugAct.p2} de 340g • {sugAct.p3} de 1/2L (~${sugAct.monto.toFixed(2)})
+                                                        </span>
+                                                        {clienteSugeridoNota.semanasConCompra > 0 && (
+                                                            <span className="text-[11px] font-bold text-slate-600 block">
+                                                                Prom. histórico: {clienteSugeridoNota.mediaSemanalUnidades} u. • Dev. prom: {clienteSugeridoNota.mediaSemanalDevUnidades} u. ({clienteSugeridoNota.porcentajeDevolucion}%){clienteSugeridoNota.horaPromedioVisita ? ` • 🕒 ${clienteSugeridoNota.horaPromedioVisita}` : ''}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setFormNota(prev => ({
+                                                                ...prev,
+                                                                cliente: clienteSugeridoNota.nombre,
+                                                                ruteroClienteId: clienteSugeridoNota.id,
+                                                                ciudad: clienteSugeridoNota.datos || clienteSugeridoNota.rutaNombre || prev.ciudad,
+                                                                items: prev.items.map(it => ({
+                                                                    ...it,
+                                                                    q: sugAct[it.id] || 0
+                                                                }))
+                                                            }));
+                                                            mostrarAviso(`✓ Cantidades aplicadas para ${clienteSugeridoNota.nombre}: ${sugAct.p1} / ${sugAct.p2} / ${sugAct.p3}`);
+                                                        }}
+                                                        className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] uppercase shadow-xs active:scale-95"
+                                                    >
+                                                        ⚡ Aplicar
+                                                    </button>
                                                 </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setFormNota(prev => ({
-                                                            ...prev,
-                                                            cliente: clienteSugeridoNota.nombre,
-                                                            ruteroClienteId: clienteSugeridoNota.id,
-                                                            items: prev.items.map(it => ({
-                                                                ...it,
-                                                                q: clienteSugeridoNota.ventaIdealProd[it.id] || 0
-                                                            }))
-                                                        }));
-                                                        mostrarAviso(`✓ Venta ideal aplicada para ${clienteSugeridoNota.nombre}`);
-                                                    }}
-                                                    className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] uppercase shadow-xs active:scale-95"
-                                                >
-                                                    ⚡ Aplicar Ideal
-                                                </button>
-                                            </div>
-                                        )}
+                                            );
+                                        })()}
                                     </div>
 
                                     {/* ── LOS 3 PRODUCTOS COMPACTOS: PRECIO MODIFICABLE + CANTIDAD GRANDE + SUBTOTAL ── */}
