@@ -1281,6 +1281,53 @@
                     },
                     required: ['accion']
                 }
+            },
+            {
+                name: 'rellenar_calculadora_nota_venta',
+                description: 'Rellena las casillas de cliente, cantidades, precios y devoluciones directamente en la pantalla 1 (Nota de Venta Ágil / Calculadora Manual) para que el usuario revise, calcule vuelto o cobre.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        cliente: { type: 'STRING' },
+                        v165: { type: 'INTEGER' },
+                        v340: { type: 'INTEGER' },
+                        v500: { type: 'INTEGER' },
+                        d165: { type: 'INTEGER' },
+                        d340: { type: 'INTEGER' },
+                        d500: { type: 'INTEGER' },
+                        precio165: { type: 'NUMBER' },
+                        precio340: { type: 'NUMBER' },
+                        precio500: { type: 'NUMBER' }
+                    }
+                }
+            },
+            {
+                name: 'abrir_pestana_app',
+                description: 'Abre o navega a cualquier pestaña de la aplicación cuando el usuario pide ir a una sección.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        pestana: {
+                            type: 'STRING',
+                            description: 'Uno de: "notaVenta", "cargaDia", "gastos", "caja", "hojaRuta", "resumen2026", "asistenteIA"'
+                        }
+                    },
+                    required: ['pestana']
+                }
+            },
+            {
+                name: 'agregar_cliente_rutero',
+                description: 'Agrega un cliente nuevo a una ruta oficial (Domingo, Lunes u Oriente) con su ciudad/referencia y teléfono opcional.',
+                parameters: {
+                    type: 'OBJECT',
+                    properties: {
+                        ruta: { type: 'STRING', description: '"domingo", "lunes" u "oriente"' },
+                        nombre: { type: 'STRING', description: 'Nombre del cliente o tienda' },
+                        datos: { type: 'STRING', description: 'Ciudad, pueblo o referencia' },
+                        telefono: { type: 'STRING', description: 'Teléfono opcional' }
+                    },
+                    required: ['ruta', 'nombre']
+                }
             }
         ]
     }];
@@ -1290,6 +1337,44 @@
         const a = fc.args || {};
         if (name === 'confirmar_o_cancelar_borrador') {
             return { intent: a.accion === 'cancelar' ? 'cancelar' : 'confirmar', textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+        }
+        if (name === 'abrir_pestana_app') {
+            return { intent: 'abrir_pestana', pestana: a.pestana || 'notaVenta', textoOriginal: texto, viaGemini: true, modeloUsado: modelo };
+        }
+        if (name === 'agregar_cliente_rutero') {
+            return {
+                intent: 'agregar_cliente_rutero',
+                ruta: String(a.ruta || 'oriente').toLowerCase(),
+                nombre: (a.nombre || '').trim(),
+                datos: (a.datos || '').trim(),
+                telefono: (a.telefono || '').trim(),
+                textoOriginal: texto,
+                viaGemini: true,
+                modeloUsado: modelo
+            };
+        }
+        if (name === 'rellenar_calculadora_nota_venta') {
+            let cli = (a.cliente || '').trim();
+            let cliRutero = null;
+            if (cli && !esConsumidorFinal(cli)) {
+                const match = buscarMejorClienteRutero({ cliente: cli }, clientesRutero);
+                if (match) { cli = match.nombre; cliRutero = match; }
+            }
+            return {
+                intent: 'rellenar_calculadora',
+                cliente: cli,
+                clienteRutero: cliRutero,
+                venta: { p1: parseInt(a.v165) || 0, p2: parseInt(a.v340) || 0, p3: parseInt(a.v500) || 0 },
+                devoluciones: { p1: parseInt(a.d165) || 0, p2: parseInt(a.d340) || 0, p3: parseInt(a.d500) || 0 },
+                precios: {
+                    p1: a.precio165 ? parseFloat(a.precio165) : 0.42,
+                    p2: a.precio340 ? parseFloat(a.precio340) : 0.84,
+                    p3: a.precio500 ? parseFloat(a.precio500) : 1.04
+                },
+                textoOriginal: texto,
+                viaGemini: true,
+                modeloUsado: modelo
+            };
         }
         if (name === 'registrar_carga') {
             const q1 = parseInt(a.p165) || 0, q2 = parseInt(a.p340) || 0, q3 = parseInt(a.p500) || 0;
@@ -4614,6 +4699,133 @@ MODO SIN LÍMITES:
         const [modoManosLibres, setModoManosLibres] = useState(false);
         const [autoGuardarVoz, setAutoGuardarVoz] = useState(false);
         const [escuchandoVoz, setEscuchandoVoz] = useState(false);
+        const [campoDictandoActivo, setCampoDictandoActivo] = useState(null); // 'nota' | 'carga' | 'gasto' | null
+        const recCampoRef = useRef(null);
+
+        // ── DICTADO POR VOZ ULTRARRÁPIDO DIRECTO EN CASILLAS Y CANTIDADES (0 MS LAG, 100% LOCAL) ──
+        const iniciarDictadoRapidoEnCampo = (destino) => {
+            if (!soporteReconocimientoVoz) {
+                setError("Tu navegador no soporta dictado por voz en campos.");
+                return;
+            }
+            if (campoDictandoActivo === destino && recCampoRef.current) {
+                try { recCampoRef.current.stop(); } catch(e) {}
+                setCampoDictandoActivo(null);
+                return;
+            }
+            if (recCampoRef.current) {
+                try { recCampoRef.current.abort(); } catch(e) {}
+            }
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const rec = new SR();
+            rec.lang = 'es-EC';
+            rec.continuous = false;
+            rec.interimResults = false;
+            let capturado = '';
+            rec.onstart = () => setCampoDictandoActivo(destino);
+            rec.onresult = (ev) => {
+                for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                    if (ev.results[i].isFinal) capturado += ' ' + ev.results[i][0].transcript;
+                }
+            };
+            rec.onerror = () => setCampoDictandoActivo(null);
+            rec.onend = () => {
+                setCampoDictandoActivo(null);
+                const txt = capturado.trim();
+                if (!txt) return;
+
+                if (destino === 'nota') {
+                    const p = interpretarDictadoVozLocal(txt, { clientesRutero: listadoUnicoClientes, fechaTrabajo: formNota.fecha || today });
+                    const soloCli = !p.venta && extraerClienteDeFrase(txt, listadoUnicoClientes);
+                    const matchDirecto = buscarMejorClienteRutero({ cliente: txt }, listadoUnicoClientes);
+                    setFormNota(prev => {
+                        const nuevoCliente = (p.intent === 'visita_venta' && p.cliente && p.cliente !== 'Consumidor Final')
+                            ? p.cliente
+                            : (matchDirecto ? matchDirecto.nombre : (soloCli?.cliente || (!/\d/.test(normalizarNumerosHablados(txt)) ? txt : prev.cliente)));
+                        const nuevoRuteroId = (p.clienteRutero?.id) || (matchDirecto?.id) || (soloCli?.clienteRutero?.id) || prev.ruteroClienteId;
+                        const tieneVenta = p.intent === 'visita_venta' && (p.venta.p1 > 0 || p.venta.p2 > 0 || p.venta.p3 > 0);
+                        const tieneDev = p.intent === 'visita_venta' && (p.devoluciones.p1 > 0 || p.devoluciones.p2 > 0 || p.devoluciones.p3 > 0);
+                        const pr = extraerPreciosDeFrase(txt);
+                        return {
+                            ...prev,
+                            cliente: nuevoCliente,
+                            ruteroClienteId: nuevoRuteroId,
+                            items: prev.items.map(it => ({
+                                ...it,
+                                q: tieneVenta ? (p.venta[it.id] || 0) : it.q,
+                                pvd: pr.encontrados && pr[it.id] ? pr[it.id] : (p.precios?.[it.id] || it.pvd)
+                            })),
+                            devoluciones: tieneDev ? { p1: p.devoluciones.p1 || 0, p2: p.devoluciones.p2 || 0, p3: p.devoluciones.p3 || 0 } : prev.devoluciones
+                        };
+                    });
+                    mostrarAviso(`🎙️ Rellenado por voz: "${txt}"`);
+                } else if (destino === 'carga') {
+                    const cant = extraerCantidadesProductosTexto(txt);
+                    const nums = (normalizarNumerosHablados(txt).match(/\b\d+\b/g) || []).map(x => parseInt(x, 10)).filter(n => n !== 165 && n !== 340 && n !== 500);
+                    const esOri = /\boriente\b/i.test(txt);
+                    const mie = esOri ? obtenerMiercolesOrienteCercano(formNota.fecha || today) : (formCargaDia.fecha || today);
+                    if (esOri) setFormNota(prev => ({ ...prev, fecha: mie }));
+                    setFormCargaDia(prev => ({
+                        ...prev,
+                        fecha: mie,
+                        ciudad: esOri ? 'Oriente' : prev.ciudad,
+                        p1: cant.encontrados ? String(cant.p1) : (nums[0] !== undefined ? String(nums[0]) : prev.p1),
+                        p2: cant.encontrados ? String(cant.p2) : (nums[1] !== undefined ? String(nums[1]) : prev.p2),
+                        p3: cant.encontrados ? String(cant.p3) : (nums[2] !== undefined ? String(nums[2]) : prev.p3)
+                    }));
+                    mostrarAviso(`🎙️ Carga rellenada por voz: "${txt}"`);
+                } else if (destino === 'gasto') {
+                    const p = interpretarDictadoVozLocal('gasto ' + txt, { fechaTrabajo: formGastoAgil.fecha || today });
+                    setFormGastoAgil(prev => ({
+                        ...prev,
+                        descripcion: (p.descripcion && p.descripcion !== 'Gasto de ruta') ? p.descripcion : txt.replace(/[\d\.,\$]+|\bdolares?\b/gi, '').trim() || prev.descripcion,
+                        monto: p.monto > 0 ? String(p.monto) : prev.monto
+                    }));
+                    mostrarAviso(`🎙️ Gasto rellenado por voz: "${txt}"`);
+                }
+            };
+            recCampoRef.current = rec;
+            try { rec.start(); } catch(e) { setCampoDictandoActivo(null); }
+        };
+
+        // ── ANÁLISIS EJECUTIVO DE RESULTADOS CON EL AGENTE COMPAÑERO (GEMINI O DIAGNÓSTICO LOCAL INSTANTÁNEO) ──
+        const analizarResultadosConAgente = (alcance = 'actual') => {
+            setActiveTab('asistenteIA');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (geminiApiKey && geminiApiKey.trim().length > 15 && navigator.onLine) {
+                const promptAnalisis = alcance === '2026'
+                    ? 'Analiza a fondo mi cierre histórico del año 2026 (ventas, gastos, devoluciones y rentabilidad) y dame 3 recomendaciones concretas para ganar más y reducir caducados en este 2027.'
+                    : 'Analiza como mi compañero de trabajo mis resultados actuales (ventas, utilidad neta, gastos, devoluciones/caducados, ritmo frente a la carga y clientes) y dime qué estoy haciendo bien, dónde pierdo margen y qué acción concreta me recomiendas hoy.';
+                setTimeout(() => procesarEntradaVoz(promptAnalisis), 80);
+                return;
+            }
+            // Diagnóstico local instantáneo si no tiene señal o aún no activa Gemini
+            const blq = alcance === '2026'
+                ? {
+                    titulo: 'Cierre 2026',
+                    venta: totalesRapidos2026ParaIA.ventaTotal,
+                    unids: totalesRapidos2026ParaIA.unidades,
+                    gastos: totalesRapidos2026ParaIA.gastos,
+                    dev: totalesRapidos2026ParaIA.devolucionesCosto,
+                    utilNeta: parseFloat(((totalesRapidos2026ParaIA.ventaTotal * 0.21) - totalesRapidos2026ParaIA.gastos - totalesRapidos2026ParaIA.devolucionesCosto).toFixed(2))
+                }
+                : {
+                    titulo: resumenTiempoRealAdjunto.esOriente ? 'Zona Oriente (Mié+Jue)' : `Jornada (${fechaUtilidadDesde} al ${fechaUtilidadHasta})`,
+                    venta: calculosCajaYUtilidad.porFechas.ventaTotal,
+                    unids: calculosCajaYUtilidad.porFechas.unidadesVendidas,
+                    gastos: calculosCajaYUtilidad.porFechas.totalGastosManuales,
+                    dev: calculosCajaYUtilidad.porFechas.totalDevoluciones,
+                    utilNeta: calculosCajaYUtilidad.porFechas.utilidadNetaReal
+                };
+            const margenPct = blq.venta > 0 ? ((blq.utilNeta / blq.venta) * 100).toFixed(1) : '0.0';
+            const topCad = [...listadoUnicoClientes].filter(c => c.porcentajeDevolucion >= 10).sort((a, b) => b.porcentajeDevolucion - a.porcentajeDevolucion).slice(0, 3);
+            const txtCad = topCad.length > 0
+                ? `⚠️ Clientes a ajustar con Venta Ideal para frenar caducados: ${topCad.map(c => `${c.nombre} (${c.porcentajeDevolucion}% dev → ideal ${c.ventaIdealUnidades} u.)`).join(', ')}.`
+                : '✅ Tus clientes mantienen una tasa de devolución controlada (<10%).';
+            const msg = `🧠 Análisis de ${blq.titulo}:\n• Venta: $${blq.venta.toFixed(2)} (${blq.unids} u.)\n• Gastos: $${blq.gastos.toFixed(2)} • Devoluciones al costo: $${blq.dev.toFixed(2)}\n• Utilidad Neta Real: $${blq.utilNeta.toFixed(2)} (margen neto ${margenPct}% sobre venta)\n• ${txtCad}`;
+            agregarMensajeVoz('ia', msg);
+            hablarRespuestaVoz(`En ${blq.titulo} llevas ${blq.venta.toFixed(2)} dólares vendidos y una utilidad neta real de ${blq.utilNeta.toFixed(2)} dólares, que representa un margen neto del ${margenPct} por ciento.`);
+        };
         const [procesandoVoz, setProcesandoVoz] = useState(false);
         const [textoParcialVoz, setTextoParcialVoz] = useState('');
         const [inputChatVoz, setInputChatVoz] = useState('');
@@ -5156,6 +5368,51 @@ MODO SIN LÍMITES:
                 if (parsed.intent === 'conversacion' && parsed.respuesta) {
                     agregarMensajeVoz('ia', parsed.respuesta);
                     hablarRespuestaVoz(parsed.respuesta);
+                    return;
+                }
+
+                // 0b. ACCIONES DE AGENTE TOTAL (NAVEGAR PESTAÑAS, RELLENAR CALCULADORA MANUAL, AGREGAR CLIENTE A RUTA)
+                if (parsed.intent === 'abrir_pestana') {
+                    const mapaTabs = { notaVenta: 'Nota de Venta Ágil', cargaDia: 'Carga y Ventas 2027', gastos: 'Registrar Gastos', caja: 'Venta y Utilidad 2027', hojaRuta: 'Hoja de Ruta', resumen2026: 'Resumen 2026', asistenteIA: 'Asistente Gemini' };
+                    const dest = mapaTabs[parsed.pestana] ? parsed.pestana : 'notaVenta';
+                    const msg = `📲 Abriendo ${mapaTabs[dest]}...`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Abriendo ${mapaTabs[dest]}.`);
+                    setTimeout(() => { setActiveTab(dest); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 250);
+                    return;
+                }
+                if (parsed.intent === 'rellenar_calculadora') {
+                    setEditandoVentaId(null);
+                    setFormNota(prev => ({
+                        ...prev,
+                        cliente: parsed.cliente || prev.cliente,
+                        ruteroClienteId: parsed.clienteRutero?.id || null,
+                        items: prev.items.map(it => ({
+                            ...it,
+                            q: parsed.venta?.[it.id] || 0,
+                            pvd: parsed.precios?.[it.id] || it.pvd
+                        })),
+                        devoluciones: {
+                            p1: parsed.devoluciones?.p1 || 0,
+                            p2: parsed.devoluciones?.p2 || 0,
+                            p3: parsed.devoluciones?.p3 || 0
+                        }
+                    }));
+                    const totCalc = ((parsed.venta.p1 * parsed.precios.p1) + (parsed.venta.p2 * parsed.precios.p2) + (parsed.venta.p3 * parsed.precios.p3)).toFixed(2);
+                    const msg = `🧮 Listo, cargué el pedido de ${parsed.cliente || 'Consumidor Final'} ($${totCalc}) en la Nota de Venta Ágil para que cobres o calcules el vuelto.`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Pedido cargado en la calculadora por ${totCalc} dólares.`);
+                    setTimeout(() => { setActiveTab('notaVenta'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 250);
+                    return;
+                }
+                if (parsed.intent === 'agregar_cliente_rutero' && parsed.nombre) {
+                    const rId = parsed.ruta.includes('dom') ? 'domingo_yunguilla' : (parsed.ruta.includes('lun') ? 'lunes_alausi' : 'oriente_unificado');
+                    const lista = obtenerListaEditableRuta(rId);
+                    const nuevo = { id: `cli_${rId}_${Date.now()}`, nombre: parsed.nombre, telefono: parsed.telefono || '', datos: parsed.datos || '', aliases: [parsed.nombre] };
+                    await guardarRuteroRuta(rId, [...lista, nuevo]);
+                    const msg = `✅ Cliente "${parsed.nombre}" agregado a la Hoja de Ruta (${rId === 'oriente_unificado' ? 'Oriente' : (rId === 'lunes_alausi' ? 'Lunes' : 'Domingo')}).`;
+                    agregarMensajeVoz('ia', msg);
+                    hablarRespuestaVoz(`Cliente ${parsed.nombre} agregado a la ruta.`);
                     return;
                 }
 
@@ -6190,18 +6447,20 @@ MODO SIN LÍMITES:
                                 {/* Atajos rápidos de 1 toque */}
                                 <div className="px-3 py-2 bg-white border-t border-slate-100 flex flex-wrap gap-1.5">
                                     {[
+                                        { label: '🧠 Analizar resultados', fn: () => analizarResultadosConAgente('actual') },
                                         { label: '🚚 ¿Cuánto falta?', cmd: '¿Cuánto me falta por vender?' },
                                         { label: '📍 ¿Quién sigue?', cmd: '¿Quién sigue en la ruta?' },
                                         { label: '💰 Resumen hoy', cmd: 'Resumen del día' },
                                         { label: '📈 Utilidad', cmd: '¿Cuál es mi utilidad de hoy?' },
-                                        { label: '🏆 Top clientes', cmd: '¿Cuáles son mis mejores clientes?' },
                                         { label: '⚠️ Caducados', cmd: '¿Qué clientes tienen más devoluciones?' }
                                     ].map(chip => (
                                         <button
                                             key={chip.label}
                                             type="button"
-                                            onClick={() => procesarEntradaVoz(chip.cmd)}
-                                            className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-900 text-[11px] font-black transition-all"
+                                            onClick={() => chip.fn ? chip.fn() : procesarEntradaVoz(chip.cmd)}
+                                            className={`px-2.5 py-1 rounded-full text-[11px] font-black transition-all ${
+                                                chip.fn ? 'bg-indigo-100 hover:bg-indigo-200 text-indigo-950 border border-indigo-300' : 'bg-slate-100 hover:bg-emerald-100 text-slate-800 hover:text-emerald-900'
+                                            }`}
                                         >
                                             {chip.label}
                                         </button>
@@ -6259,16 +6518,31 @@ MODO SIN LÍMITES:
                         <div className="max-w-3xl mx-auto space-y-4 fade-in">
                             <div className="bg-white rounded-2xl border-2 border-emerald-600/30 shadow-lg overflow-hidden">
                                 {/* Cabecera mínima de 1 sola línea */}
-                                <div className="bg-[#075E54] text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                                <div className="bg-[#075E54] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-sm font-black uppercase tracking-wide">
                                         {editandoVentaId ? '✏️ Editando Nota de Venta' : '⚡ Nota de Venta Ágil'}
                                     </span>
-                                    <input
-                                        type="date"
-                                        value={formNota.fecha}
-                                        onChange={(e) => setFormNota(prev => ({ ...prev, fecha: e.target.value }))}
-                                        className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-black text-xs outline-none"
-                                    />
+                                    <div className="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => iniciarDictadoRapidoEnCampo('nota')}
+                                            className={`px-3 py-1 rounded-lg font-black text-xs uppercase flex items-center gap-1 shadow transition-all ${
+                                                campoDictandoActivo === 'nota'
+                                                    ? 'bg-rose-600 text-white animate-pulse'
+                                                    : 'bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54]'
+                                            }`}
+                                            title="Dictar cliente, cantidades, precios o devoluciones para rellenar aquí mismo al instante"
+                                        >
+                                            <Icon name="mic" size={14} />
+                                            <span>{campoDictandoActivo === 'nota' ? 'Escuchando...' : 'Dictar aquí'}</span>
+                                        </button>
+                                        <input
+                                            type="date"
+                                            value={formNota.fecha}
+                                            onChange={(e) => setFormNota(prev => ({ ...prev, fecha: e.target.value }))}
+                                            className="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-black text-xs outline-none"
+                                        />
+                                    </div>
                                 </div>
 
                                 <div className="p-3.5 sm:p-4 space-y-3">
@@ -6819,23 +7093,36 @@ MODO SIN LÍMITES:
                                     {/* Formulario de Ingreso / Edición de Carga del Día */}
                                     {(resumenCargaVsVentaDia.cargasDelDia.length === 0 || mostrarFormCarga || editandoCargaId) && (
                                         <div className="p-3.5 rounded-2xl bg-slate-50 border-2 border-dashed border-emerald-400 space-y-3">
-                                            <div className="flex items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <span className="text-xs font-black uppercase text-emerald-900">
                                                     {editandoCargaId ? '✏️ Editando Carga del Día' : '📥 Ingresar Carga Inicial del Día'}
                                                 </span>
-                                                {(resumenCargaVsVentaDia.cargasDelDia.length > 0 || editandoCargaId) && (
+                                                <div className="flex items-center gap-2">
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            setEditandoCargaId(null);
-                                                            setMostrarFormCarga(false);
-                                                            setFormCargaDia({ fecha: formNota.fecha || today, ciudad: '', p1: '', p2: '', p3: '' });
-                                                        }}
-                                                        className="text-xs font-black text-slate-500 hover:text-slate-800"
+                                                        onClick={() => iniciarDictadoRapidoEnCampo('carga')}
+                                                        className={`px-3 py-1 rounded-xl font-black text-xs uppercase flex items-center gap-1 shadow-xs ${
+                                                            campoDictandoActivo === 'carga' ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#075E54] text-white hover:bg-emerald-900'
+                                                        }`}
+                                                        title="Dictar cantidades de carga (ej. 600 pequeños, 300 grandes y 40 botellas para Oriente)"
                                                     >
-                                                        Cancelar
+                                                        <Icon name="mic" size={13} />
+                                                        <span>{campoDictandoActivo === 'carga' ? 'Escuchando...' : 'Dictar Cantidades'}</span>
                                                     </button>
-                                                )}
+                                                    {(resumenCargaVsVentaDia.cargasDelDia.length > 0 || editandoCargaId) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditandoCargaId(null);
+                                                                setMostrarFormCarga(false);
+                                                                setFormCargaDia({ fecha: formNota.fecha || today, ciudad: '', p1: '', p2: '', p3: '' });
+                                                            }}
+                                                            className="text-xs font-black text-slate-500 hover:text-slate-800"
+                                                        >
+                                                            Cancelar
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </div>
 
                                             {/* Botones Rápidos de Selección de Ruta / Zona Oficial 2027 */}
@@ -7233,13 +7520,22 @@ MODO SIN LÍMITES:
                                             Todo el movimiento de 2026 resguardado aquí. Las pestañas operativas arrancan 2027 desde $0.00 para máxima agilidad.
                                         </p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={exportarResumen2026Excel}
-                                        className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-lg"
-                                    >
-                                        📥 Exportar Cierre 2026 (Excel)
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => analizarResultadosConAgente('2026')}
+                                            className="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase shadow-lg"
+                                        >
+                                            🧠 Analizar 2026 con IA
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={exportarResumen2026Excel}
+                                            className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#075E54] font-black text-xs uppercase shadow-lg"
+                                        >
+                                            📥 Exportar Cierre 2026 (Excel)
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -7908,7 +8204,20 @@ MODO SIN LÍMITES:
                                         />
                                     </div>
                                     <div className="sm:col-span-5">
-                                        <label className="text-[11px] font-black uppercase text-slate-600 block mb-1">Descripción del Gasto:</label>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="text-[11px] font-black uppercase text-slate-600">Descripción del Gasto:</label>
+                                            <button
+                                                type="button"
+                                                onClick={() => iniciarDictadoRapidoEnCampo('gasto')}
+                                                className={`px-2.5 py-0.5 rounded-lg font-black text-[11px] uppercase flex items-center gap-1 ${
+                                                    campoDictandoActivo === 'gasto' ? 'bg-rose-600 text-white animate-pulse' : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
+                                                }`}
+                                                title="Dictar gasto (ej. Combustible 20 dólares)"
+                                            >
+                                                <Icon name="mic" size={12} />
+                                                <span>{campoDictandoActivo === 'gasto' ? 'Escuchando...' : 'Dictar'}</span>
+                                            </button>
+                                        </div>
                                         <input
                                             type="text"
                                             placeholder="Descripción del gasto..."
@@ -8108,6 +8417,14 @@ MODO SIN LÍMITES:
                                                 className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black uppercase"
                                             >
                                                 Este Mes
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => analizarResultadosConAgente('actual')}
+                                                className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-black uppercase shadow"
+                                                title="Que el Agente IA analice tus resultados, márgenes y devoluciones"
+                                            >
+                                                🧠 Analizar IA
                                             </button>
                                             <button
                                                 type="button"
