@@ -1,14 +1,14 @@
-const CACHE_NAME = 'austropolaca-control-v32';
+const CACHE_NAME = 'austropolaca-control-v33';
 const ASSETS = [
   './',
   'index.html',
   'tres-puentes.html',
-  'manifest.json',
-  'image.jpg',
-  'icon-192.png',
-  'icon-512.png',
-  'apple-touch-icon.png',
-  'favicon.png'
+  'manifest.json?v=33',
+  'image.jpg?v=33',
+  'icon-192.png?v=33',
+  'icon-512.png?v=33',
+  'apple-touch-icon.png?v=33',
+  'favicon.png?v=33'
 ];
 
 self.addEventListener('install', (event) => {
